@@ -13,3 +13,5 @@
 
 - AdvanceCreateTx separate bean so @Transactional apply on create (avoid self-invocation).
 - AdvanceIdempotencyLookup uses REQUIRES_NEW for unique-constraint race recovery reads.
+
+- spring.jackson.deserialization.fail-on-unknown-properties=true so PATCH with unknown fields returns 400.
