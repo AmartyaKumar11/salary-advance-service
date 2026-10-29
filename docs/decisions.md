@@ -15,3 +15,5 @@
 - AdvanceIdempotencyLookup uses REQUIRES_NEW for unique-constraint race recovery reads.
 
 - spring.jackson.deserialization.fail-on-unknown-properties=true so PATCH with unknown fields returns 400.
+
+- Docker Compose config validated (docker compose config); container run not verified because Docker Desktop engine was not running.

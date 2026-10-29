@@ -41,11 +41,14 @@ Health: `GET http://localhost:8080/actuator/health`
 
 ## Docker Compose
 
+Requires Docker Desktop (or Engine + Compose plugin). Uses values from `.env`.
+
 ```powershell
-docker compose up --build
+docker compose config          # validate compose file
+docker compose up --build      # MySQL + app; app waits for healthy MySQL
 ```
 
-See Stage 6 notes if Docker is unavailable locally.
+App: `http://localhost:8080` — health at `/actuator/health`. Stop with `docker compose down`.
 
 ## Endpoints
 
