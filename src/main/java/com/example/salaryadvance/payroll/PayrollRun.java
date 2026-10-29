@@ -30,7 +30,7 @@ public class PayrollRun {
     @JoinColumn(name = "employer_id", nullable = false)
     private Employer employer;
 
-    @Column(name = "payroll_month", nullable = false, length = 7)
+    @Column(name = "payroll_month", nullable = false, length = 7, columnDefinition = "CHAR(7)")
     private String month;
 
     @Column(name = "settled_count", nullable = false)

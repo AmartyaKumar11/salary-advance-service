@@ -146,6 +146,14 @@ class DisbursementFlowTest {
         assertThat(simulated.lookup("ref-1")).isEqualTo(first);
     }
 
+    @Test
+    void lookupAfterTimeoutSettlesToFinalOutcome() {
+        SimulatedPartnerClient simulated = new SimulatedPartnerClient(props(0, 1.0, 1));
+        assertThat(simulated.disburse("ref-t", new BigDecimal("10.00"))).isEqualTo(PartnerOutcome.TIMEOUT);
+        assertThat(simulated.lookup("ref-t")).isEqualTo(PartnerOutcome.SUCCESS);
+        assertThat(simulated.lookup("ref-t")).isEqualTo(PartnerOutcome.SUCCESS);
+    }
+
     private static PartnerProperties props(double failure, double timeout, long seed) {
         PartnerProperties properties = new PartnerProperties();
         properties.setFailureRate(failure);

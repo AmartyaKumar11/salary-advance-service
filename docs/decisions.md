@@ -19,3 +19,19 @@
 - Docker Compose config validated (docker compose config); container run not verified because Docker Desktop engine was not running.
 
 - Payroll column named payroll_month (not month) because H2 treats month as reserved in MySQL mode.
+
+## Real MySQL verification (V2/V3) — 2026-10-29
+
+Verified against localhost MySQL 8 `salary_advance` with Flyway on and Hibernate `ddl-auto=validate`:
+
+- Flyway V1–V3 applied successfully after DROP/CREATE; `flyway_schema_history` success=1 for versions 1–3.
+- `employees.employer_id` present; `employer_name` gone; unique index `(employer_id, employee_code)`.
+- `advance_requests` / `advance_status_history` ENUMs include `DISBURSEMENT_PENDING` and `DISBURSEMENT_FAILED`.
+- End-to-end REST: admin/employee auth, employer+employee, idempotent advance create/replay/mismatch 422, 40% limit 422, partner SUCCESS / FAILURE→retry SUCCESS / TIMEOUT→reconcile SUCCESS, payroll run + replay, report summary, illegal transition 409.
+
+Fixes found during this pass (not migration edits — V2/V3 already applied):
+
+- `PayrollRun.payroll_month` needs `columnDefinition = "CHAR(7)"` or Hibernate validate fails on MySQL CHAR vs VARCHAR.
+- `SimulatedPartnerClient.lookup` after TIMEOUT must settle to SUCCESS/FAILURE; returning TIMEOUT forever stuck reconcile.
+
+Still not verified: Docker Compose container run; free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.

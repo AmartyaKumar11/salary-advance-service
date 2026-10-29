@@ -30,6 +30,12 @@ public class SimulatedPartnerClient implements PartnerClient {
         if (existing == null) {
             throw new IllegalArgumentException("Unknown partner reference: " + partnerReference);
         }
+        // TIMEOUT is not a final bank answer — reconcile must settle SUCCESS or FAILURE.
+        if (existing == PartnerOutcome.TIMEOUT) {
+            PartnerOutcome settled = settleAfterTimeout();
+            outcomesByReference.put(partnerReference, settled);
+            return settled;
+        }
         return existing;
     }
 
@@ -42,5 +48,12 @@ public class SimulatedPartnerClient implements PartnerClient {
             return PartnerOutcome.FAILURE;
         }
         return PartnerOutcome.SUCCESS;
+    }
+
+    private PartnerOutcome settleAfterTimeout() {
+        // Final outcomes only; nested TIMEOUT would leave reconcile stuck forever.
+        return random.nextDouble() < properties.getFailureRate()
+                ? PartnerOutcome.FAILURE
+                : PartnerOutcome.SUCCESS;
     }
 }
