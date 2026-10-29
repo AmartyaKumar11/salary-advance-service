@@ -1,0 +1,133 @@
+### Variables
+@baseUrl = http://localhost:8080
+@employeeEmail = employee@example.com
+@employeePassword = password123
+@adminEmail = admin@example.com
+@adminPassword = {{$dotenv ADMIN_PASSWORD}}
+
+### 1. Register employee
+# @name register
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{employeeEmail}}",
+  "password": "{{employeePassword}}"
+}
+
+### 2. Login employee
+# @name loginEmployee
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{employeeEmail}}",
+  "password": "{{employeePassword}}"
+}
+
+###
+@employeeToken = {{loginEmployee.response.body.accessToken}}
+@employeeUserId = {{register.response.body.id}}
+
+### 3. Login admin (seeded in dev profile)
+# @name loginAdmin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+###
+@adminToken = {{loginAdmin.response.body.accessToken}}
+
+### 4. Admin creates employee profile
+# @name createEmployee
+POST {{baseUrl}}/api/admin/employees
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "userId": {{employeeUserId}},
+  "employerName": "Acme Corp",
+  "employeeCode": "E-1001",
+  "fullName": "Ada Lovelace",
+  "monthlySalary": 10000.00
+}
+
+### 5. Employee profile (me)
+GET {{baseUrl}}/api/employees/me
+Authorization: Bearer {{employeeToken}}
+
+### 6. Request advance
+# @name createAdvance
+POST {{baseUrl}}/api/advances
+Authorization: Bearer {{employeeToken}}
+Idempotency-Key: demo-key-001
+Content-Type: application/json
+
+{
+  "amount": 500.00,
+  "reason": "Emergency medical expense"
+}
+
+###
+@advanceId = {{createAdvance.response.body.id}}
+
+### 7. Replay same advance (expect 200 + Idempotent-Replay)
+POST {{baseUrl}}/api/advances
+Authorization: Bearer {{employeeToken}}
+Idempotency-Key: demo-key-001
+Content-Type: application/json
+
+{
+  "amount": 500.00,
+  "reason": "Emergency medical expense"
+}
+
+### 8. List advances (employee)
+GET {{baseUrl}}/api/advances?page=0&size=20&sort=requestedAt,desc
+Authorization: Bearer {{employeeToken}}
+
+### 9. Get advance with history
+GET {{baseUrl}}/api/advances/{{advanceId}}
+Authorization: Bearer {{employeeToken}}
+
+### 10. Approve
+PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "APPROVED"
+}
+
+### 11. Disburse
+PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "DISBURSED"
+}
+
+### 12. Repay
+PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "REPAID"
+}
+
+### 13. Admin employee list
+GET {{baseUrl}}/api/admin/employees?employerName=Acme%20Corp&active=true&page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### 14. Report summary
+GET {{baseUrl}}/api/admin/reports/summary?minRequests=2
+Authorization: Bearer {{adminToken}}
+
+### 15. Health
+GET {{baseUrl}}/actuator/health

@@ -1,6 +1,9 @@
 package com.example.salaryadvance.advance;
 
+import com.example.salaryadvance.report.dto.EmployerSummary;
+import com.example.salaryadvance.report.dto.FrequentRequester;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -40,4 +43,36 @@ public interface AdvanceRequestRepository extends JpaRepository<AdvanceRequest, 
     Optional<AdvanceRequest> findByIdWithEmployee(@Param("id") Long id);
 
     List<AdvanceRequest> findByEmployeeIdOrderByRequestedAtDesc(Long employeeId);
+
+    // JOIN + GROUP BY: aggregate advances per employer across the employee join.
+    @Query("""
+            select new com.example.salaryadvance.report.dto.EmployerSummary(
+                e.employerName,
+                count(a),
+                coalesce(sum(a.amount), 0),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REQUESTED then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.APPROVED then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REJECTED then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.DISBURSED then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REPAID then 1 else 0 end)
+            )
+            from AdvanceRequest a join a.employee e
+            group by e.employerName
+            order by e.employerName
+            """)
+    List<EmployerSummary> summarizeByEmployer();
+
+    // HAVING: keep only employees whose recent request count meets the threshold.
+    @Query("""
+            select new com.example.salaryadvance.report.dto.FrequentRequester(
+                e.id, e.fullName, e.employerName, count(a)
+            )
+            from AdvanceRequest a join a.employee e
+            where a.requestedAt >= :since
+            group by e.id, e.fullName, e.employerName
+            having count(a) >= :minRequests
+            order by count(a) desc, e.id asc
+            """)
+    List<FrequentRequester> findFrequentRequesters(
+            @Param("since") Instant since, @Param("minRequests") long minRequests);
 }
