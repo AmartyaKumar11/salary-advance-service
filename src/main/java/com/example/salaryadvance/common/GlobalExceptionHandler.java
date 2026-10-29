@@ -75,6 +75,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ProblemDetail> handleIllegalArgument(
+            IllegalArgumentException ex, HttpServletRequest request) {
+        ProblemDetail problem = base(HttpStatus.BAD_REQUEST, "Bad request", ex.getMessage(), request);
+        return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
     @ExceptionHandler({ResourceNotFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ProblemDetail> handleNotFound(Exception ex, HttpServletRequest request) {
         String detail = ex instanceof ResourceNotFoundException
