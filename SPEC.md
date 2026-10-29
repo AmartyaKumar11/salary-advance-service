@@ -98,14 +98,16 @@ CREATE TABLE advance_status_history (
 
 ## 4. Business rules
 
-1. **Outstanding amount** for an employee = sum of `amount` for their advances in status `REQUESTED`, `APPROVED` or `DISBURSED`.
+1. **Outstanding amount** for an employee = sum of `amount` for their advances in status `REQUESTED`, `APPROVED`, `DISBURSEMENT_PENDING` or `DISBURSED`.
 2. **Limit**: outstanding plus the new amount must not exceed 40% of `monthly_salary`. Otherwise respond 422 with the limit and the headroom in `detail`.
 3. **Amount bounds**: minimum 100.00, scale at most 2 decimal places.
 4. Only `active` employees can request an advance (otherwise 403).
 5. **State machine** (anything else is 409):
    - `REQUESTED` → `APPROVED` or `REJECTED` (admin)
-   - `APPROVED` → `DISBURSED` (admin)
-   - `DISBURSED` → `REPAID` (admin)
+   - `APPROVED` → `DISBURSEMENT_PENDING` (admin; starts partner disbursement)
+   - `DISBURSEMENT_PENDING` → `DISBURSED` or `DISBURSEMENT_FAILED` (partner outcome only)
+   - `DISBURSEMENT_FAILED` → `DISBURSEMENT_PENDING` (admin retry, max 3 attempts)
+   - `DISBURSED` → `REPAID` (admin or payroll)
    - `REJECTED` and `REPAID` are terminal.
 6. Every transition, including the initial creation (from_status NULL), writes an `advance_status_history` row in the same transaction.
 7. **Visibility**: an employee sees only their own advances; an admin sees all. An employee requesting someone else's advance id gets 404, not 403 (do not leak existence).
@@ -188,6 +190,7 @@ com.example.salaryadvance
   employer/      Employer entity, admin CRUD
   payroll/       Payroll runs, scheduler, system actor
   advance/       AdvanceRequest, AdvanceStatus, repositories, AdvanceService, controllers, dto, history
+  partner/       PartnerClient, simulated client, disbursement attempts
   report/        ReportController, ReportService, dto
   common/        PageResponse, exceptions, GlobalExceptionHandler
 ```
@@ -235,6 +238,8 @@ Package by feature, so a reader can open one folder and see one concept end to e
 - [ ] (Optional) `docker compose up` brings up the app and MySQL
 - [ ] Employer CRUD and payroll run (including idempotent second month run) work
 - [ ] Report groups by employer id
+- [ ] Disbursement goes APPROVED → PENDING → DISBURSED/FAILED via partner; partner call is outside the DB transaction
+- [ ] TIMEOUT can be reconciled; max 3 attempts returns 409
 
 ## 16. Interview defense map
 
@@ -280,3 +285,21 @@ Employee create/list now uses `employerId` instead of `employerName`. Report agg
 ### Scheduler
 
 `payroll.scheduler.enabled` defaults to `false`. When enabled, a `@Scheduled` job calls the same payroll service for active employers whose `payroll_day` equals today’s UTC day-of-month (1–28).
+
+## 18. Feature: Simulated bank partner for disbursement
+
+### Schema (`V3__disbursement_partner.sql`)
+
+- Extends status ENUMs with `DISBURSEMENT_PENDING` and `DISBURSEMENT_FAILED`.
+- `disbursement_attempts(advance_id, attempt_no, partner_reference unique, outcome PENDING|SUCCESS|FAILURE|TIMEOUT, created_at)` with unique `(advance_id, attempt_no)`.
+
+### Flow
+
+1. Admin PATCHes status to `DISBURSEMENT_PENDING` (from `APPROVED` or `DISBURSEMENT_FAILED`).
+2. Service commits PENDING + attempt row in transaction 1.
+3. **Partner call runs outside that transaction** so a slow/hung bank call cannot hold row locks or keep a JDBC connection checked out.
+4. Transaction 2 records SUCCESS→`DISBURSED`, FAILURE→`DISBURSEMENT_FAILED`, or TIMEOUT (attempt marked TIMEOUT, advance stays PENDING).
+5. `POST /api/admin/advances/{id}/reconcile` looks up the partner by reference after a TIMEOUT.
+6. Max 3 attempts; a fourth start returns 409. Partner reference is `{advanceId}-{attemptNo}`; repeated calls with the same reference return the same outcome.
+
+`PartnerClient` + `SimulatedPartnerClient` (rates + seed via `partner.simulated.*`).

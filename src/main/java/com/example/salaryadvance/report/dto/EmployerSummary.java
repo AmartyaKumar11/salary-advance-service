@@ -10,6 +10,8 @@ public record EmployerSummary(
         Long requestedCount,
         Long approvedCount,
         Long rejectedCount,
+        Long disbursementPendingCount,
+        Long disbursementFailedCount,
         Long disbursedCount,
         Long repaidCount) {
 }

@@ -117,14 +117,18 @@ Content-Type: application/json
   "status": "APPROVED"
 }
 
-### 12. Disburse
+### 12. Start partner disbursement (APPROVED -> DISBURSEMENT_PENDING -> DISBURSED/FAILED)
 PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "status": "DISBURSED"
+  "status": "DISBURSEMENT_PENDING"
 }
+
+### 12b. Reconcile after TIMEOUT (optional)
+POST {{baseUrl}}/api/admin/advances/{{advanceId}}/reconcile
+Authorization: Bearer {{adminToken}}
 
 ### 13. Payroll run (settles DISBURSED -> REPAID for this employer)
 # @name payrollRun

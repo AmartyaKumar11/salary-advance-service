@@ -4,23 +4,22 @@ import com.example.salaryadvance.advance.dto.AdvanceResponse;
 import com.example.salaryadvance.advance.dto.CreateAdvanceRequest;
 import com.example.salaryadvance.advance.dto.StatusHistoryResponse;
 import com.example.salaryadvance.auth.Role;
-import com.example.salaryadvance.auth.User;
 import com.example.salaryadvance.auth.UserRepository;
+import com.example.salaryadvance.common.InvalidStateTransitionException;
 import com.example.salaryadvance.common.PageRequestFactory;
 import com.example.salaryadvance.common.PageResponse;
 import com.example.salaryadvance.common.ResourceNotFoundException;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
+import com.example.salaryadvance.partner.DisbursementService;
 import com.example.salaryadvance.security.UserPrincipal;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,36 +27,42 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdvanceService {
 
     private static final BigDecimal LIMIT_RATIO = new BigDecimal("0.40");
-    private static final Set<AdvanceStatus> OUTSTANDING =
-            EnumSet.of(AdvanceStatus.REQUESTED, AdvanceStatus.APPROVED, AdvanceStatus.DISBURSED);
+    private static final Set<AdvanceStatus> OUTSTANDING = EnumSet.of(
+            AdvanceStatus.REQUESTED,
+            AdvanceStatus.APPROVED,
+            AdvanceStatus.DISBURSEMENT_PENDING,
+            AdvanceStatus.DISBURSED);
     private static final Set<String> SORT_FIELDS = Set.of("id", "amount", "requestedAt", "status");
 
     private final EmployeeRepository employeeRepository;
     private final AdvanceRequestRepository advanceRequestRepository;
     private final AdvanceStatusHistoryRepository historyRepository;
     private final UserRepository userRepository;
-    private final AdvanceStateMachine stateMachine;
     private final AdvanceIdempotencyLookup idempotencyLookup;
     private final AdvanceCreateTx advanceCreateTx;
+    private final AdvanceStatusTx advanceStatusTx;
     private final PageRequestFactory pageRequestFactory;
+    private final DisbursementService disbursementService;
 
     public AdvanceService(
             EmployeeRepository employeeRepository,
             AdvanceRequestRepository advanceRequestRepository,
             AdvanceStatusHistoryRepository historyRepository,
             UserRepository userRepository,
-            AdvanceStateMachine stateMachine,
             AdvanceIdempotencyLookup idempotencyLookup,
             AdvanceCreateTx advanceCreateTx,
-            PageRequestFactory pageRequestFactory) {
+            AdvanceStatusTx advanceStatusTx,
+            PageRequestFactory pageRequestFactory,
+            DisbursementService disbursementService) {
         this.employeeRepository = employeeRepository;
         this.advanceRequestRepository = advanceRequestRepository;
         this.historyRepository = historyRepository;
         this.userRepository = userRepository;
-        this.stateMachine = stateMachine;
         this.idempotencyLookup = idempotencyLookup;
         this.advanceCreateTx = advanceCreateTx;
+        this.advanceStatusTx = advanceStatusTx;
         this.pageRequestFactory = pageRequestFactory;
+        this.disbursementService = disbursementService;
     }
 
     public AdvanceResponseCreate create(Long userId, String idempotencyKey, CreateAdvanceRequest request) {
@@ -77,28 +82,15 @@ public class AdvanceService {
         }
     }
 
-    @Transactional
     public AdvanceResponse transition(Long advanceId, AdvanceStatus newStatus, Long adminUserId) {
-        AdvanceRequest advance = advanceRequestRepository
-                .findByIdWithEmployee(advanceId)
-                .orElseThrow(() -> new ResourceNotFoundException("Advance not found"));
-        stateMachine.assertTransition(advance.getStatus(), newStatus);
-
-        User admin = userRepository
-                .findById(adminUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin user not found"));
-
-        AdvanceStatus from = advance.getStatus();
-        Instant now = Instant.now();
-        advance.setStatus(newStatus);
-        advance.setUpdatedAt(now);
-        try {
-            advanceRequestRepository.saveAndFlush(advance);
-        } catch (ObjectOptimisticLockingFailureException ex) {
-            throw ex;
+        if (newStatus == AdvanceStatus.DISBURSED || newStatus == AdvanceStatus.DISBURSEMENT_FAILED) {
+            throw new InvalidStateTransitionException(
+                    "Status " + newStatus + " is set by the partner disbursement flow");
         }
-        historyRepository.save(new AdvanceStatusHistory(advance, from, newStatus, admin, now));
-        return toResponseWithHistory(advance);
+        if (newStatus == AdvanceStatus.DISBURSEMENT_PENDING) {
+            return disbursementService.start(advanceId, adminUserId);
+        }
+        return advanceStatusTx.apply(advanceId, newStatus, adminUserId);
     }
 
     @Transactional(readOnly = true)

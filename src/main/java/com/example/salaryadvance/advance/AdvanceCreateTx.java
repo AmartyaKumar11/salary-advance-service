@@ -24,8 +24,11 @@ public class AdvanceCreateTx {
 
     private static final BigDecimal LIMIT_RATIO = new BigDecimal("0.40");
     private static final BigDecimal MIN_AMOUNT = new BigDecimal("100.00");
-    private static final Set<AdvanceStatus> OUTSTANDING =
-            EnumSet.of(AdvanceStatus.REQUESTED, AdvanceStatus.APPROVED, AdvanceStatus.DISBURSED);
+    private static final Set<AdvanceStatus> OUTSTANDING = EnumSet.of(
+            AdvanceStatus.REQUESTED,
+            AdvanceStatus.APPROVED,
+            AdvanceStatus.DISBURSEMENT_PENDING,
+            AdvanceStatus.DISBURSED);
 
     private final EmployeeRepository employeeRepository;
     private final AdvanceRequestRepository advanceRequestRepository;

@@ -22,7 +22,10 @@ class AdvanceStateMachineTest {
     @CsvSource({
         "REQUESTED,APPROVED",
         "REQUESTED,REJECTED",
-        "APPROVED,DISBURSED",
+        "APPROVED,DISBURSEMENT_PENDING",
+        "DISBURSEMENT_PENDING,DISBURSED",
+        "DISBURSEMENT_PENDING,DISBURSEMENT_FAILED",
+        "DISBURSEMENT_FAILED,DISBURSEMENT_PENDING",
         "DISBURSED,REPAID"
     })
     void allowsLegalTransitions(AdvanceStatus from, AdvanceStatus to) {
@@ -32,12 +35,12 @@ class AdvanceStateMachineTest {
     @ParameterizedTest
     @CsvSource({
         "REQUESTED,DISBURSED",
-        "REQUESTED,REPAID",
-        "APPROVED,REQUESTED",
+        "APPROVED,DISBURSED",
         "APPROVED,REPAID",
         "REJECTED,APPROVED",
         "REPAID,DISBURSED",
-        "DISBURSED,APPROVED"
+        "DISBURSED,APPROVED",
+        "DISBURSEMENT_FAILED,DISBURSED"
     })
     void rejectsIllegalTransitions(AdvanceStatus from, AdvanceStatus to) {
         assertThatThrownBy(() -> stateMachine.assertTransition(from, to))

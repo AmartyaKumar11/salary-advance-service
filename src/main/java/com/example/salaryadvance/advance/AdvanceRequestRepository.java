@@ -62,6 +62,8 @@ public interface AdvanceRequestRepository extends JpaRepository<AdvanceRequest, 
                 sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REQUESTED then 1 else 0 end),
                 sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.APPROVED then 1 else 0 end),
                 sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REJECTED then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.DISBURSEMENT_PENDING then 1 else 0 end),
+                sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.DISBURSEMENT_FAILED then 1 else 0 end),
                 sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.DISBURSED then 1 else 0 end),
                 sum(case when a.status = com.example.salaryadvance.advance.AdvanceStatus.REPAID then 1 else 0 end)
             )

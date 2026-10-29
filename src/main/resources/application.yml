@@ -43,3 +43,9 @@ payroll:
   scheduler:
     enabled: false
     cron: "0 0 6 * * *"
+
+partner:
+  simulated:
+    failure-rate: 0.0
+    timeout-rate: 0.0
+    seed: 42

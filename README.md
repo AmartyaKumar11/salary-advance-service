@@ -66,7 +66,8 @@ App: `http://localhost:8080` — health at `/actuator/health`. Stop with `docker
 | POST | `/api/advances` | EMPLOYEE | Idempotent create (`Idempotency-Key`) |
 | GET | `/api/advances` | EMPLOYEE/ADMIN | List (scoped by role) |
 | GET | `/api/advances/{id}` | EMPLOYEE/ADMIN | Detail + history |
-| PATCH | `/api/admin/advances/{id}/status` | ADMIN | State machine transition |
+| PATCH | `/api/admin/advances/{id}/status` | ADMIN | State machine; use `DISBURSEMENT_PENDING` to pay out |
+| POST | `/api/admin/advances/{id}/reconcile` | ADMIN | Resolve TIMEOUT via partner lookup |
 | POST | `/api/admin/payroll-runs/{employerId}` | ADMIN | Settle DISBURSED → REPAID for month |
 | GET | `/api/admin/reports/summary` | ADMIN | Aggregates by employer id |
 | GET | `/actuator/health` | public | Liveness |
@@ -77,6 +78,6 @@ Walk the happy path with `requests.http` (VS Code REST Client).
 
 Package-by-feature under `com.example.salaryadvance`:
 
-`auth` → `employer` → `employee` → `advance` → `payroll` → `report`, plus `security`, `config`, `common`.
+`auth` → `employer` → `employee` → `advance` → `partner` → `payroll` → `report`, plus `security`, `config`, `common`.
 
 Typical request: Controller (DTO + auth) → Service (`@Transactional`, business rules) → Repository/JPA → DTO response. Entities never leave the service layer. Advance create locks the employee row (`PESSIMISTIC_WRITE`), enforces the 40% outstanding limit, and records status history in the same transaction.

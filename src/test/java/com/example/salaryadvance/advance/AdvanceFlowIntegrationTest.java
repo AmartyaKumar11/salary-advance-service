@@ -139,6 +139,14 @@ class AdvanceFlowIntegrationTest {
                                 """))
                 .andExpect(status().isConflict());
 
+        mockMvc.perform(patch("/api/admin/advances/" + advanceId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"DISBURSEMENT_PENDING"}
+                                """))
+                .andExpect(status().isConflict());
+
         mockMvc.perform(get("/api/advances/" + advanceId)
                         .header("Authorization", "Bearer " + otherEmployeeToken))
                 .andExpect(status().isNotFound());
