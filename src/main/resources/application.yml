@@ -38,3 +38,8 @@ app:
     expiration-seconds: 900
   admin:
     seed: false
+
+payroll:
+  scheduler:
+    enabled: false
+    cron: "0 0 6 * * *"

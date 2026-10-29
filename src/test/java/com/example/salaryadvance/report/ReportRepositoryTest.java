@@ -10,8 +10,11 @@ import com.example.salaryadvance.auth.User;
 import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
+import com.example.salaryadvance.employer.Employer;
+import com.example.salaryadvance.employer.EmployerRepository;
 import com.example.salaryadvance.report.dto.EmployerSummary;
 import com.example.salaryadvance.report.dto.FrequentRequester;
+import com.example.salaryadvance.support.TestEmployers;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -30,13 +33,17 @@ class ReportRepositoryTest {
     private EmployeeRepository employeeRepository;
     @Autowired
     private UserRepository userRepository;
+    @Autowired
+    private EmployerRepository employerRepository;
 
     @Test
     void aggregatesByEmployerAndFrequentRequesters() {
         Instant now = Instant.now();
-        Employee e1 = employee("a@example.com", "Acme", "A1", "Ada");
-        Employee e2 = employee("b@example.com", "Acme", "A2", "Bob");
-        Employee e3 = employee("c@example.com", "Beta", "B1", "Cara");
+        Employer acme = TestEmployers.save(employerRepository, "Acme");
+        Employer beta = TestEmployers.save(employerRepository, "Beta");
+        Employee e1 = employee("a@example.com", acme, "A1", "Ada");
+        Employee e2 = employee("b@example.com", acme, "A2", "Bob");
+        Employee e3 = employee("c@example.com", beta, "B1", "Cara");
 
         saveAdvance(e1, "100.00", AdvanceStatus.REQUESTED, now, "k1");
         saveAdvance(e1, "200.00", AdvanceStatus.APPROVED, now, "k2");
@@ -47,24 +54,26 @@ class ReportRepositoryTest {
         List<EmployerSummary> employers = advanceRequestRepository.summarizeByEmployer();
         assertThat(employers).hasSize(2);
 
-        EmployerSummary acme = employers.stream()
-                .filter(s -> s.employerName().equals("Acme"))
+        EmployerSummary acmeSummary = employers.stream()
+                .filter(s -> s.employerId().equals(acme.getId()))
                 .findFirst()
                 .orElseThrow();
-        assertThat(acme.totalRequests()).isEqualTo(4);
-        assertThat(acme.totalAmount()).isEqualByComparingTo("650.00");
-        assertThat(acme.requestedCount()).isEqualTo(1);
-        assertThat(acme.approvedCount()).isEqualTo(1);
-        assertThat(acme.disbursedCount()).isEqualTo(1);
-        assertThat(acme.repaidCount()).isEqualTo(1);
+        assertThat(acmeSummary.employerName()).isEqualTo("Acme");
+        assertThat(acmeSummary.totalRequests()).isEqualTo(4);
+        assertThat(acmeSummary.totalAmount()).isEqualByComparingTo("650.00");
+        assertThat(acmeSummary.requestedCount()).isEqualTo(1);
+        assertThat(acmeSummary.approvedCount()).isEqualTo(1);
+        assertThat(acmeSummary.disbursedCount()).isEqualTo(1);
+        assertThat(acmeSummary.repaidCount()).isEqualTo(1);
 
         List<FrequentRequester> frequent =
                 advanceRequestRepository.findFrequentRequesters(now.minusSeconds(3600), 2);
         assertThat(frequent).extracting(FrequentRequester::employeeId).containsExactly(e1.getId());
         assertThat(frequent.getFirst().requestCount()).isEqualTo(3);
+        assertThat(frequent.getFirst().employerId()).isEqualTo(acme.getId());
     }
 
-    private Employee employee(String email, String employer, String code, String name) {
+    private Employee employee(String email, Employer employer, String code, String name) {
         User user = userRepository.save(new User(email, "hash", Role.EMPLOYEE, Instant.parse("2026-01-01T00:00:00Z")));
         return employeeRepository.save(new Employee(
                 user, employer, code, name, new BigDecimal("10000.00"), true, Instant.parse("2026-01-01T00:00:00Z")));

@@ -34,12 +34,12 @@ public class AdminEmployeeController {
 
     @GetMapping
     public ResponseEntity<PageResponse<EmployeeResponse>> list(
-            @RequestParam(required = false) String employerName,
+            @RequestParam(required = false) Long employerId,
             @RequestParam(required = false) Boolean active,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sort) {
-        return ResponseEntity.ok(employeeService.list(employerName, active, page, size, sort));
+        return ResponseEntity.ok(employeeService.list(employerId, active, page, size, sort));
     }
 
     @PatchMapping("/{id}")

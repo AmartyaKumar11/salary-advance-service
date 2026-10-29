@@ -9,6 +9,8 @@ import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.common.BusinessRuleViolationException;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
+import com.example.salaryadvance.employer.EmployerRepository;
+import com.example.salaryadvance.support.TestEmployers;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,6 +43,8 @@ class AdvanceConcurrencyTest {
     @Autowired
     private EmployeeRepository employeeRepository;
     @Autowired
+    private EmployerRepository employerRepository;
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Test
@@ -53,7 +57,7 @@ class AdvanceConcurrencyTest {
                 Instant.now()));
         employeeRepository.save(new Employee(
                 user,
-                "Acme",
+                TestEmployers.save(employerRepository, "Acme"),
                 "CONC-" + suffix,
                 "Concurrent",
                 new BigDecimal("10000.00"),

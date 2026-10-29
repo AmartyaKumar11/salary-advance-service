@@ -19,11 +19,11 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     @Query("""
             select e from Employee e
-            where (:employerName is null or lower(e.employerName) = lower(:employerName))
+            where (:employerId is null or e.employer.id = :employerId)
               and (:active is null or e.active = :active)
             """)
     Page<Employee> search(
-            @Param("employerName") String employerName,
+            @Param("employerId") Long employerId,
             @Param("active") Boolean active,
             Pageable pageable);
 }

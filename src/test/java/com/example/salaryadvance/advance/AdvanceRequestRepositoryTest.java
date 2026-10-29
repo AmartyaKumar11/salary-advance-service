@@ -8,6 +8,8 @@ import com.example.salaryadvance.auth.User;
 import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
+import com.example.salaryadvance.employer.EmployerRepository;
+import com.example.salaryadvance.support.TestEmployers;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -25,12 +27,12 @@ class AdvanceRequestRepositoryTest {
 
     @Autowired
     private AdvanceRequestRepository advanceRequestRepository;
-
     @Autowired
     private EmployeeRepository employeeRepository;
-
     @Autowired
     private UserRepository userRepository;
+    @Autowired
+    private EmployerRepository employerRepository;
 
     private Employee employee;
 
@@ -40,7 +42,7 @@ class AdvanceRequestRepositoryTest {
                 new User("emp@example.com", "hash", Role.EMPLOYEE, Instant.parse("2026-01-01T00:00:00Z")));
         employee = employeeRepository.save(new Employee(
                 user,
-                "Acme",
+                TestEmployers.save(employerRepository, "Acme"),
                 "E001",
                 "Ada Lovelace",
                 new BigDecimal("10000.00"),

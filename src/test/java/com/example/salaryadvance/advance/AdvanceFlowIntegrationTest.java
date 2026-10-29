@@ -60,20 +60,30 @@ class AdvanceFlowIntegrationTest {
                 Instant.now()));
         adminToken = login(admin.getEmail(), "password123");
 
+        MvcResult employerCreated = mockMvc.perform(post("/api/admin/employers")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Acme-%s","payrollDay":15}
+                                """.formatted(suffix)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long employerId = objectMapper.readTree(employerCreated.getResponse().getContentAsString()).path("id").asLong();
+
         mockMvc.perform(post("/api/admin/employees")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"userId":%d,"employerName":"Acme","employeeCode":"C-%s","fullName":"Ada","monthlySalary":10000.00}
-                                """.formatted(employeeUserId, suffix)))
+                                {"userId":%d,"employerId":%d,"employeeCode":"C-%s","fullName":"Ada","monthlySalary":10000.00}
+                                """.formatted(employeeUserId, employerId, suffix)))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/admin/employees")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"userId":%d,"employerName":"Acme","employeeCode":"O-%s","fullName":"Other","monthlySalary":10000.00}
-                                """.formatted(otherUserId, suffix)))
+                                {"userId":%d,"employerId":%d,"employeeCode":"O-%s","fullName":"Other","monthlySalary":10000.00}
+                                """.formatted(otherUserId, employerId, suffix)))
                 .andExpect(status().isCreated());
     }
 

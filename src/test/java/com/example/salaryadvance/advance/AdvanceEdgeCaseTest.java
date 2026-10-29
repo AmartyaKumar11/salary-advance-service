@@ -69,20 +69,30 @@ class AdvanceEdgeCaseTest {
                 Instant.now()));
         adminToken = login(admin.getEmail());
 
+        MvcResult employerCreated = mockMvc.perform(post("/api/admin/employers")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"EdgeCo-%s","payrollDay":10}
+                                """.formatted(suffix)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long employerId = objectMapper.readTree(employerCreated.getResponse().getContentAsString()).path("id").asLong();
+
         mockMvc.perform(post("/api/admin/employees")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"userId":%d,"employerName":"Acme","employeeCode":"E-%s","fullName":"Edge","monthlySalary":10000.00}
-                                """.formatted(employeeUserId, suffix)))
+                                {"userId":%d,"employerId":%d,"employeeCode":"E-%s","fullName":"Edge","monthlySalary":10000.00}
+                                """.formatted(employeeUserId, employerId, suffix)))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/admin/employees")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"userId":%d,"employerName":"Acme","employeeCode":"I-%s","fullName":"Inactive","monthlySalary":10000.00}
-                                """.formatted(inactiveUserId, suffix)))
+                                {"userId":%d,"employerId":%d,"employeeCode":"I-%s","fullName":"Inactive","monthlySalary":10000.00}
+                                """.formatted(inactiveUserId, employerId, suffix)))
                 .andExpect(status().isCreated());
 
         Employee inactive = employeeRepository.findByUserId(inactiveUserId).orElseThrow();

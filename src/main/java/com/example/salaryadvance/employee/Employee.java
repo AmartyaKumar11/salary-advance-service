@@ -1,6 +1,7 @@
 package com.example.salaryadvance.employee;
 
 import com.example.salaryadvance.auth.User;
+import com.example.salaryadvance.employer.Employer;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -10,11 +11,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
-@Table(name = "employees")
+@Table(
+        name = "employees",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_employees_employer_code",
+                columnNames = {"employer_id", "employee_code"}))
 public class Employee {
 
     @Id
@@ -25,8 +31,9 @@ public class Employee {
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
-    @Column(name = "employer_name", nullable = false, length = 120)
-    private String employerName;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "employer_id", nullable = false)
+    private Employer employer;
 
     @Column(name = "employee_code", nullable = false, length = 40)
     private String employeeCode;
@@ -48,14 +55,14 @@ public class Employee {
 
     public Employee(
             User user,
-            String employerName,
+            Employer employer,
             String employeeCode,
             String fullName,
             BigDecimal monthlySalary,
             boolean active,
             Instant createdAt) {
         this.user = user;
-        this.employerName = employerName;
+        this.employer = employer;
         this.employeeCode = employeeCode;
         this.fullName = fullName;
         this.monthlySalary = monthlySalary;
@@ -71,8 +78,8 @@ public class Employee {
         return user;
     }
 
-    public String getEmployerName() {
-        return employerName;
+    public Employer getEmployer() {
+        return employer;
     }
 
     public String getEmployeeCode() {

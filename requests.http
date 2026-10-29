@@ -42,7 +42,21 @@ Content-Type: application/json
 ###
 @adminToken = {{loginAdmin.response.body.accessToken}}
 
-### 4. Admin creates employee profile
+### 4. Admin creates employer
+# @name createEmployer
+POST {{baseUrl}}/api/admin/employers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Acme Corp",
+  "payrollDay": 15
+}
+
+###
+@employerId = {{createEmployer.response.body.id}}
+
+### 5. Admin creates employee profile
 # @name createEmployee
 POST {{baseUrl}}/api/admin/employees
 Authorization: Bearer {{adminToken}}
@@ -50,17 +64,17 @@ Content-Type: application/json
 
 {
   "userId": {{employeeUserId}},
-  "employerName": "Acme Corp",
+  "employerId": {{employerId}},
   "employeeCode": "E-1001",
   "fullName": "Ada Lovelace",
   "monthlySalary": 10000.00
 }
 
-### 5. Employee profile (me)
+### 6. Employee profile (me)
 GET {{baseUrl}}/api/employees/me
 Authorization: Bearer {{employeeToken}}
 
-### 6. Request advance
+### 7. Request advance
 # @name createAdvance
 POST {{baseUrl}}/api/advances
 Authorization: Bearer {{employeeToken}}
@@ -75,7 +89,7 @@ Content-Type: application/json
 ###
 @advanceId = {{createAdvance.response.body.id}}
 
-### 7. Replay same advance (expect 200 + Idempotent-Replay)
+### 8. Replay same advance (expect 200 + Idempotent-Replay)
 POST {{baseUrl}}/api/advances
 Authorization: Bearer {{employeeToken}}
 Idempotency-Key: demo-key-001
@@ -86,15 +100,15 @@ Content-Type: application/json
   "reason": "Emergency medical expense"
 }
 
-### 8. List advances (employee)
+### 9. List advances (employee)
 GET {{baseUrl}}/api/advances?page=0&size=20&sort=requestedAt,desc
 Authorization: Bearer {{employeeToken}}
 
-### 9. Get advance with history
+### 10. Get advance with history
 GET {{baseUrl}}/api/advances/{{advanceId}}
 Authorization: Bearer {{employeeToken}}
 
-### 10. Approve
+### 11. Approve
 PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
@@ -103,7 +117,7 @@ Content-Type: application/json
   "status": "APPROVED"
 }
 
-### 11. Disburse
+### 12. Disburse
 PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
@@ -112,22 +126,36 @@ Content-Type: application/json
   "status": "DISBURSED"
 }
 
-### 12. Repay
-PATCH {{baseUrl}}/api/admin/advances/{{advanceId}}/status
+### 13. Payroll run (settles DISBURSED -> REPAID for this employer)
+# @name payrollRun
+POST {{baseUrl}}/api/admin/payroll-runs/{{employerId}}
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "status": "REPAID"
+  "month": "2026-10"
 }
 
-### 13. Admin employee list
-GET {{baseUrl}}/api/admin/employees?employerName=Acme%20Corp&active=true&page=0&size=20
+### 14. Payroll run replay (same month -> stored summary)
+POST {{baseUrl}}/api/admin/payroll-runs/{{employerId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "month": "2026-10"
+}
+
+### 15. Admin employee list
+GET {{baseUrl}}/api/admin/employees?employerId={{employerId}}&active=true&page=0&size=20
 Authorization: Bearer {{adminToken}}
 
-### 14. Report summary
+### 16. List employers
+GET {{baseUrl}}/api/admin/employers?active=true&page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### 17. Report summary
 GET {{baseUrl}}/api/admin/reports/summary?minRequests=2
 Authorization: Bearer {{adminToken}}
 
-### 15. Health
+### 18. Health
 GET {{baseUrl}}/actuator/health

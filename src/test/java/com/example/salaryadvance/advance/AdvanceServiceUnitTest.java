@@ -15,6 +15,7 @@ import com.example.salaryadvance.common.IdempotencyKeyReuseException;
 import com.example.salaryadvance.common.PageRequestFactory;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
+import com.example.salaryadvance.employer.Employer;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -58,8 +59,10 @@ class AdvanceServiceUnitTest {
                 new PageRequestFactory());
         user = new User("e@example.com", "hash", Role.EMPLOYEE, Instant.parse("2026-01-01T00:00:00Z"));
         setId(user, 1L);
+        Employer employer = new Employer("Acme", 1, true, Instant.parse("2026-01-01T00:00:00Z"));
+        setId(employer, 7L);
         employee = new Employee(
-                user, "Acme", "E1", "Ada", new BigDecimal("10000.00"), true, Instant.parse("2026-01-01T00:00:00Z"));
+                user, employer, "E1", "Ada", new BigDecimal("10000.00"), true, Instant.parse("2026-01-01T00:00:00Z"));
         setId(employee, 10L);
     }
 

@@ -17,3 +17,5 @@
 - spring.jackson.deserialization.fail-on-unknown-properties=true so PATCH with unknown fields returns 400.
 
 - Docker Compose config validated (docker compose config); container run not verified because Docker Desktop engine was not running.
+
+- Payroll column named payroll_month (not month) because H2 treats month as reserved in MySQL mode.

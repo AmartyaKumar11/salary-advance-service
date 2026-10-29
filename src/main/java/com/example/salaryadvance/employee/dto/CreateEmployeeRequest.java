@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 
 public record CreateEmployeeRequest(
         @NotNull Long userId,
-        @NotBlank @Size(max = 120) String employerName,
+        @NotNull Long employerId,
         @NotBlank @Size(max = 40) String employeeCode,
         @NotBlank @Size(max = 120) String fullName,
         @NotNull @DecimalMin(value = "0.01", inclusive = true) BigDecimal monthlySalary) {

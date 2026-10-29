@@ -133,8 +133,8 @@ Base path `/api`. JSON only. All endpoints except the first two require `Authori
 | POST | `/auth/register` | public | Creates a `USER` with role `EMPLOYEE`. Body: email, password (min 8). Does not create an employee profile | 201 |
 | POST | `/auth/login` | public | Body: email, password. Returns `{accessToken, tokenType, expiresInSeconds}` | 200 |
 | GET | `/employees/me` | EMPLOYEE | Own employee profile | 200 |
-| POST | `/admin/employees` | ADMIN | Creates an employee profile for an existing user: userId, employerName, employeeCode, fullName, monthlySalary | 201 |
-| GET | `/admin/employees` | ADMIN | Paginated; filters `employerName`, `active` | 200 |
+| POST | `/admin/employees` | ADMIN | Creates an employee profile for an existing user: userId, employerId, employeeCode, fullName, monthlySalary | 201 |
+| GET | `/admin/employees` | ADMIN | Paginated; filters `employerId`, `active` | 200 |
 | PATCH | `/admin/employees/{id}` | ADMIN | Partial update: monthlySalary, active, fullName | 200 |
 | POST | `/advances` | EMPLOYEE | Section 4.1. Body: amount, reason | 201 or 200 |
 | GET | `/advances` | EMPLOYEE, ADMIN | Employee: own. Admin: all, filter `status`, `employeeId`. Paginated | 200 |
@@ -167,7 +167,7 @@ Query params `page` (0-based, default 0), `size` (default 20, max 100), `sort` (
 
 `GET /api/admin/reports/summary?minRequests=2`
 
-Returns per `employer_name`: total requests, total amount, and a count per status. Also returns `frequentRequesters`: employees with at least `minRequests` requests in the last 30 days (`GROUP BY employee_id HAVING COUNT(*) >= :minRequests`). Implement the aggregation with JPQL constructor expressions or a native query. Add a one-line comment above each query naming the SQL concept it exercises (GROUP BY, HAVING, JOIN).
+Returns per employer id (and name): total requests, total amount, and a count per status. Also returns `frequentRequesters`: employees with at least `minRequests` requests in the last 30 days (`GROUP BY employee_id HAVING COUNT(*) >= :minRequests`). Implement the aggregation with JPQL constructor expressions or a native query. Add a one-line comment above each query naming the SQL concept it exercises (GROUP BY, HAVING, JOIN).
 
 ## 10. Configuration and profiles
 
@@ -185,6 +185,8 @@ com.example.salaryadvance
   security/      JwtService, JwtAuthFilter, handlers, UserPrincipal
   auth/          AuthController, AuthService, dto
   employee/      Employee, EmployeeRepository, EmployeeService, controllers, dto
+  employer/      Employer entity, admin CRUD
+  payroll/       Payroll runs, scheduler, system actor
   advance/       AdvanceRequest, AdvanceStatus, repositories, AdvanceService, controllers, dto, history
   report/        ReportController, ReportService, dto
   common/        PageResponse, exceptions, GlobalExceptionHandler
@@ -231,6 +233,8 @@ Package by feature, so a reader can open one folder and see one concept end to e
 - [ ] README has setup, run, test and endpoint list
 - [ ] `docs/study/` has one note per stage (see CURSOR_PROMPTS.md)
 - [ ] (Optional) `docker compose up` brings up the app and MySQL
+- [ ] Employer CRUD and payroll run (including idempotent second month run) work
+- [ ] Report groups by employer id
 
 ## 16. Interview defense map
 
@@ -251,3 +255,28 @@ Package by feature, so a reader can open one folder and see one concept end to e
 | Report query | GROUP BY vs HAVING; JPQL vs native SQL |
 | `open-in-view: false` and LAZY | What is the N+1 problem? What is LazyInitializationException? |
 | Tests | How do you test layers differently? |
+
+## 17. Feature: Employers and payroll-deduction repayment
+
+### Schema (`V2__employers_and_payroll.sql`)
+
+- `employers(id, name unique, payroll_day 1–28, active, created_at)`.
+- `employees.employer_name` replaced by `employer_id` FK; existing names migrated into `employers`, then the old column dropped in the same migration. Unique key becomes `(employer_id, employee_code)`.
+- `payroll_runs(employer_id, month YYYY-MM, settled_count, total_amount, created_at)` with unique `(employer_id, month)`.
+- Seeds system user `system@salary-advance.local` for automated history rows.
+
+### API additions
+
+| Method | Path | Role | Notes | Success |
+|---|---|---|---|---|
+| POST | `/admin/employers` | ADMIN | Body: name, payrollDay | 201 |
+| GET | `/admin/employers` | ADMIN | Paginated; filter `active` | 200 |
+| GET | `/admin/employers/{id}` | ADMIN | | 200 |
+| PATCH | `/admin/employers/{id}` | ADMIN | Partial: name, payrollDay, active | 200 |
+| POST | `/admin/payroll-runs/{employerId}` | ADMIN | Body: `{"month":"YYYY-MM"}`. Settles DISBURSED → REPAID for that employer only; history via system actor. Second call for same month returns stored summary with `replay=true` | 200 |
+
+Employee create/list now uses `employerId` instead of `employerName`. Report aggregates group by employer id (and name).
+
+### Scheduler
+
+`payroll.scheduler.enabled` defaults to `false`. When enabled, a `@Scheduled` job calls the same payroll service for active employers whose `payroll_day` equals today’s UTC day-of-month (1–28).

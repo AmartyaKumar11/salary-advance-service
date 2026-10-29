@@ -9,6 +9,8 @@ import com.example.salaryadvance.common.ResourceNotFoundException;
 import com.example.salaryadvance.employee.dto.CreateEmployeeRequest;
 import com.example.salaryadvance.employee.dto.EmployeeResponse;
 import com.example.salaryadvance.employee.dto.UpdateEmployeeRequest;
+import com.example.salaryadvance.employer.Employer;
+import com.example.salaryadvance.employer.EmployerRepository;
 import java.time.Instant;
 import java.util.Set;
 import org.springframework.data.domain.Pageable;
@@ -18,18 +20,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EmployeeService {
 
-    private static final Set<String> ADMIN_SORT_FIELDS = Set.of("id", "employerName", "fullName", "createdAt");
+    private static final Set<String> ADMIN_SORT_FIELDS = Set.of("id", "fullName", "createdAt");
 
     private final EmployeeRepository employeeRepository;
     private final UserRepository userRepository;
+    private final EmployerRepository employerRepository;
     private final PageRequestFactory pageRequestFactory;
 
     public EmployeeService(
             EmployeeRepository employeeRepository,
             UserRepository userRepository,
+            EmployerRepository employerRepository,
             PageRequestFactory pageRequestFactory) {
         this.employeeRepository = employeeRepository;
         this.userRepository = userRepository;
+        this.employerRepository = employerRepository;
         this.pageRequestFactory = pageRequestFactory;
     }
 
@@ -46,12 +51,15 @@ public class EmployeeService {
         User user = userRepository
                 .findById(request.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        Employer employer = employerRepository
+                .findById(request.employerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employer not found"));
         if (employeeRepository.findByUserId(user.getId()).isPresent()) {
             throw new ConflictException("Employee profile already exists for this user");
         }
         Employee employee = new Employee(
                 user,
-                request.employerName().trim(),
+                employer,
                 request.employeeCode().trim(),
                 request.fullName().trim(),
                 request.monthlySalary(),
@@ -61,10 +69,10 @@ public class EmployeeService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<EmployeeResponse> list(String employerName, Boolean active, int page, int size, String sort) {
+    public PageResponse<EmployeeResponse> list(Long employerId, Boolean active, int page, int size, String sort) {
         Pageable pageable = pageRequestFactory.create(page, size, sort, ADMIN_SORT_FIELDS, "id");
         return PageResponse.from(
-                employeeRepository.search(blankToNull(employerName), active, pageable).map(EmployeeResponse::from));
+                employeeRepository.search(employerId, active, pageable).map(EmployeeResponse::from));
     }
 
     @Transactional
@@ -82,9 +90,5 @@ public class EmployeeService {
             employee.setFullName(request.fullName().trim());
         }
         return EmployeeResponse.from(employee);
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 }

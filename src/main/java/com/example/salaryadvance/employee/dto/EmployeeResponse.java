@@ -7,6 +7,7 @@ import java.time.Instant;
 public record EmployeeResponse(
         Long id,
         Long userId,
+        Long employerId,
         String employerName,
         String employeeCode,
         String fullName,
@@ -18,7 +19,8 @@ public record EmployeeResponse(
         return new EmployeeResponse(
                 employee.getId(),
                 employee.getUser().getId(),
-                employee.getEmployerName(),
+                employee.getEmployer().getId(),
+                employee.getEmployer().getName(),
                 employee.getEmployeeCode(),
                 employee.getFullName(),
                 employee.getMonthlySalary(),
