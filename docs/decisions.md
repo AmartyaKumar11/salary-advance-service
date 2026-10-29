@@ -6,3 +6,7 @@
 
 - Entity @Table(uniqueConstraints=...) on AdvanceRequest so H2 create-drop enforces the same unique key as Flyway for repository tests.
 - equest_fingerprint uses columnDefinition=CHAR(64) so Hibernate validate matches Flyway CHAR (not VARCHAR).
+
+- ConflictException maps duplicate email to 409 (SPEC auth rule; not listed in section 7 exception set).
+- Exclude UserDetailsServiceAutoConfiguration; auth is JWT-only, no in-memory default user.
+- Force Jwts.SIG.HS256 so long secrets do not silently upgrade to HS512.
