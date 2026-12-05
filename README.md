@@ -1,5 +1,7 @@
 # Salary Advance Service
 
+[![CI](https://github.com/AmartyaKumar11/salary-advance-service/actions/workflows/ci.yml/badge.svg)](https://github.com/AmartyaKumar11/salary-advance-service/actions/workflows/ci.yml)
+
 A REST API where employees request an advance on their salary and admins approve it, disburse it through a (simulated) bank partner, and settle it against payroll.
 The focus is on getting money-related state changes right under retries and concurrency: idempotent creates, a row lock that enforces a 40%-of-salary limit, an explicit state machine, and partner timeouts that can be reconciled.
 
@@ -15,7 +17,7 @@ The focus is on getting money-related state changes right under retries and conc
 | Auth | Spring Security, JWT HS256 via jjwt 0.12.6, BCrypt password hashing |
 | Errors | RFC 7807 `ProblemDetail` responses |
 | Tests | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, H2 in MySQL mode, spring-security-test |
-| Container | Multi-stage Dockerfile (Maven 3.9.9 / Temurin 21 JRE), docker-compose with MySQL 8 |
+| Container | Multi-stage Dockerfile (Maven 3.9.9 build, Temurin 21 JDK runtime), docker-compose with MySQL 8 |
 
 ## Architecture
 
@@ -35,6 +37,65 @@ Package-by-feature under `com.example.salaryadvance`:
 | `report` | Admin summary: per-employer aggregates and frequent requesters (last 30 days) |
 
 Request flow: Controller (DTO validation + authenticated principal) → Service (`@Transactional`, business rules) → Spring Data repository → DTO record response. Entities are never returned from the API.
+
+Request flow for creating an advance (`POST /api/advances`):
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant F as JwtAuthFilter
+    participant AC as AdvanceController
+    participant AS as AdvanceService
+    participant TX as AdvanceCreateTx (@Transactional)
+    participant DB as MySQL
+
+    C->>F: POST /api/advances<br/>Authorization: Bearer jwt<br/>Idempotency-Key: k
+    F->>F: verify HS256 signature + expiry,<br/>load user, check role claim
+    F->>AC: authenticated UserPrincipal
+    AC->>AS: create(userId, key, body)  [@Valid DTO]
+    AS->>AS: validate key (1-64 chars)
+    AS->>TX: create(...)
+    TX->>DB: SELECT employee ... FOR UPDATE
+    TX->>DB: find by (employee_id, idempotency_key)
+    alt key exists, same fingerprint
+        TX-->>AC: existing advance (replay)
+        AC-->>C: 200 + Idempotent-Replay: true
+    else key exists, different fingerprint
+        TX-->>C: 422 ProblemDetail
+    else new key
+        TX->>DB: SUM(outstanding amounts)
+        alt outstanding + amount > 40% salary
+            TX-->>C: 422 ProblemDetail
+        else within limit
+            TX->>DB: INSERT advance (REQUESTED) + status history
+            TX-->>AC: new advance
+            AC-->>C: 201 Created + Location
+        end
+    end
+    Note over AS,DB: Unique-key race on insert -> AdvanceService re-reads<br/>in a new transaction and returns it as a replay
+```
+
+## Design decisions
+
+**Idempotent create with a request fingerprint.** `POST /api/advances` requires an `Idempotency-Key` header. Each advance stores the key plus a SHA-256 fingerprint of `employeeId|amount|trimmed reason` (`AdvanceFingerprint`). A repeat with the same key and the same fingerprint returns the original advance with `200` and `Idempotent-Replay: true`. The same key with a different payload returns `422`, so a key cannot be silently reused for a different request. The database enforces `UNIQUE(employee_id, idempotency_key)` as a backstop. If two identical requests race past the lookup, the loser's insert fails, and `AdvanceService` re-reads the winner in a new transaction (`AdvanceIdempotencyLookup`, `REQUIRES_NEW`) and returns it as a replay.
+
+**Pessimistic lock for the 40% limit.** The rule is: the sum of outstanding advances (`REQUESTED`, `APPROVED`, `DISBURSEMENT_PENDING`, `DISBURSED`) plus the new amount must not exceed 40% of monthly salary. That is a read-then-write check across multiple rows, which an optimistic version on any single row cannot protect. `AdvanceCreateTx` therefore takes `SELECT ... FOR UPDATE` on the employee row (`EmployeeRepository.findByIdForUpdate`, `PESSIMISTIC_WRITE`) before summing. Concurrent creates for the same employee queue behind each other, while different employees don't contend. `AdvanceConcurrencyTest` covers two parallel requests that are each within the limit but together exceed it: exactly one succeeds.
+
+**`@Version` for status changes.** `AdvanceRequest` has a `@Version` column. Admin status transitions (`AdvanceStatusTx`, `DisbursementTx`) load, validate against `AdvanceStateMachine`, and `saveAndFlush`. If two admins change the same advance concurrently, the second write fails with an optimistic-lock exception, which maps to `409 Concurrent update`. Status changes are single-row and rarely contended, so optimistic locking avoids holding locks.
+
+**Bank call outside the database transaction.** Disbursement is split into three steps (`DisbursementService.start`):
+1. `DisbursementTx.markPending` commits `DISBURSEMENT_PENDING` and a `PENDING` attempt row with a unique partner reference (`<advanceId>-<attemptNo>`).
+2. `PartnerClient.disburse` is called with no transaction open, so a slow or hung partner call cannot hold row locks or a pooled connection.
+3. `DisbursementTx.applyPartnerResult` records `SUCCESS` → `DISBURSED` or `FAILURE` → `DISBURSEMENT_FAILED` (retryable, at most 3 attempts). A `TIMEOUT` leaves the advance in `DISBURSEMENT_PENDING`, and an admin resolves it with `POST /api/admin/advances/{id}/reconcile`, which asks the partner for the final outcome by reference rather than paying again.
+
+**Stateless JWT.** Tokens are HS256, signed with `JWT_SECRET` (the app refuses to start without at least 32 bytes outside the `test` profile). They carry `sub` (user id) and `role`, and expire after 15 minutes. There is no server-side session, and sessions are configured as `STATELESS`. CSRF is disabled because there is no cookie to ride on. On every request `JwtAuthFilter` loads the user from the database and ignores the token if its `role` claim no longer matches. That means a role change takes effect immediately, at the cost of one lookup per request. The trade-off: a token cannot be revoked before expiry (for example on logout or password change), and there is no refresh token, so clients must log in again every 15 minutes.
+
+## Known limitations
+
+- **Simulated bank partner.** `SimulatedPartnerClient` decides outcomes with a seeded random generator, using the configured failure and timeout rates, and keeps them in memory. There is no real payment integration, and after a restart an earlier `TIMEOUT` cannot be reconciled (`Unknown partner reference`).
+- **No refresh tokens and no revocation.** Access tokens are valid until they expire (15 minutes). Logout and token blacklisting are not implemented.
+- **Tests run on H2, not MySQL.** The test profile uses H2 in MySQL mode with Hibernate `create-drop` rather than the Flyway migrations. MySQL-specific behaviour (ENUM columns, `FOR UPDATE` semantics, the migrations themselves) is not exercised by the automated tests. The V1–V3 migrations were verified manually against MySQL 8 (see `docs/decisions.md`).
+- **Deployment not verified.** The Docker Compose stack runs locally (verified 2026-12-05), but no production or cloud deployment has been tested.
 
 Advance lifecycle:
 
@@ -98,6 +159,12 @@ Generate a JWT secret with, for example, `openssl rand -base64 48`.
 
 The API listens on `http://localhost:8080`. Health check: `GET /actuator/health`.
 
+In the `dev` profile only, interactive API docs are served by springdoc-openapi:
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+
+Log in via `POST /api/auth/login`, click **Authorize**, and paste the `accessToken` (bearer JWT). In any other profile the docs are disabled and these paths require authentication.
+
 `requests.http` (VS Code REST Client / IntelliJ HTTP client) walks the happy path end to end.
 
 ### Docker Compose (alternative)
@@ -108,6 +175,10 @@ Uses the values in `.env`:
 docker compose up --build    # MySQL 8 + app; app waits for MySQL healthcheck
 docker compose down
 ```
+
+MySQL is published on host port `3307` by default (override with `MYSQL_HOST_PORT`) so it does not clash with a local MySQL. The app runs with the `dev` profile, so Swagger UI is available at `http://localhost:8080/swagger-ui.html`.
+
+**Verified 2026-12-05:** `docker compose up --build` builds and starts both containers, Flyway applies V1–V3 on MySQL 8, and `GET http://localhost:8080/actuator/health` returns `200 {"status":"UP"}` (details in `docs/decisions.md`).
 
 ## REST endpoints
 

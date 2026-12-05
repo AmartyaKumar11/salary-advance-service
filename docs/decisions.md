@@ -37,4 +37,22 @@ Fixes found during this pass (not migration edits — V2/V3 already applied):
 - `application-dev.yml` gives local-dev defaults only for non-secret values (DB_URL, DB_USERNAME, ADMIN_EMAIL); DB_PASSWORD, JWT_SECRET and ADMIN_PASSWORD have no default so a missing secret fails fast instead of running on a value committed to a public repo.
 - `application-example.properties` at the repo root (not in `src/main/resources`) so it documents every setting without being packaged into the jar.
 
-Still not verified: Docker Compose container run; free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.
+## Docker Compose verified — 2026-12-05
+
+- **Verified.** `docker compose up --build` built the image, MySQL 8 became healthy on host port 3307, Flyway applied V1–V3 (`Successfully applied 3 migrations ... now at version v3`), the app started (`Started SalaryAdvanceApplication in 5.665 seconds`) and seeded the admin. `GET http://localhost:8080/actuator/health` returned HTTP 200 `{"status":"UP"}`. In the container (dev profile), `/v3/api-docs` and `/swagger-ui/index.html` also returned 200.
+- Before it worked, two environment repairs were needed (not project changes): restart Docker Desktop, and `docker builder prune -af`, because the earlier disk-full crash had left corrupted build-cache snapshots (`failed to stat parent: stat .../overlayfs/snapshots/1406/fs: no such file or directory`).
+- **Dockerfile fix:** the runtime stage now uses `eclipse-temurin:21-jdk-jammy` instead of `21-jre-jammy`. The first successful build crashed at startup with `IllegalArgumentException: No implementation of the random number generator algorithm "L64X128MixRandom" is available`: the Temurin JRE image omits the `jdk.random` module that `SimulatedPartnerClient` needs. The tests could not catch this because they run on a full JDK. The trade-off is a larger image; a `jlink` runtime with `jdk.random` would be smaller but needs its own verification.
+
+## Docker Compose run attempt (earlier) — 2026-12-05
+
+- **Not verified at that time.** `docker compose up --build` failed before the build ran, at `WORKDIR /workspace`: `failed to solve: Internal: write /var/lib/docker/buildkit/containerd-overlayfs/metadata_v2.db: input/output error`. `docker system df` also failed with containerd blob `input/output error`. Root cause: the host C: drive was 100% full (0 B free), so Docker Desktop's VM disk (`docker_data.vhdx`, ~40 GB on C:) could not write. This is an environment problem, not a project problem; `/actuator/health` was never reached.
+- Compose fixes made anyway (validated with `docker compose config`, not with a run):
+  - MySQL host port changed from fixed `3306` to `${MYSQL_HOST_PORT:-3307}`: a local MySQL already listened on 3306, so the old mapping would fail to bind. The app connects over the compose network (`mysql:3306`) and does not need the host port.
+  - `MYSQL_USER` now comes from `${DB_USERNAME}` instead of a hardcoded `salary_app`, so the container creates the same user the app logs in with.
+- To verify: free space on C: (or move Docker Desktop's disk image location to D: in Settings → Resources), then run `docker compose up --build` and `curl http://localhost:8080/actuator/health` (expect `{"status":"UP"}`).
+
+## springdoc-openapi
+
+- springdoc-openapi-starter-webmvc-ui **2.10.1**: newest 2.x, built against Spring Boot 3.5.16 (3.x targets Boot 4). Docs are disabled in `application.yml` and enabled in `application-dev.yml`; `SecurityConfig` permits `/v3/api-docs/**` and `/swagger-ui/**` only when the `dev` profile is active.
+
+Still not verified: free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.

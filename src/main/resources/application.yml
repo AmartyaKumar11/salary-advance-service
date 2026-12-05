@@ -24,6 +24,13 @@ management:
     health:
       show-details: never
 
+# API docs are off by default; application-dev.yml turns them on.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 server:
   error:
     include-stacktrace: never

@@ -3,7 +3,7 @@ services:
     image: mysql:8
     environment:
       MYSQL_DATABASE: salary_advance
-      MYSQL_USER: salary_app
+      MYSQL_USER: ${DB_USERNAME}
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
     volumes:
@@ -14,7 +14,8 @@ services:
       timeout: 5s
       retries: 20
     ports:
-      - "3306:3306"
+      # Host port defaults to 3307 so it does not clash with a local MySQL on 3306; the app uses the compose network.
+      - "${MYSQL_HOST_PORT:-3307}:3306"
 
   app:
     build: .

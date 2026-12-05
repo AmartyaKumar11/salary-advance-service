@@ -6,7 +6,9 @@ COPY src ./src
 RUN mvn -q -DskipTests package
 
 # Runtime stage
-FROM eclipse-temurin:21-jre-jammy
+# JDK, not JRE: the Temurin JRE image omits the jdk.random module, and SimulatedPartnerClient
+# needs its L64X128MixRandom algorithm (startup fails without it).
+FROM eclipse-temurin:21-jdk-jammy
 RUN groupadd --system app && useradd --system --gid app app
 WORKDIR /app
 COPY --from=build /workspace/target/salary-advance-*.jar /app/app.jar
