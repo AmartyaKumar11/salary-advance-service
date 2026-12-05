@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.salaryadvance.auth.Role;
 import com.example.salaryadvance.auth.User;
 import com.example.salaryadvance.auth.UserRepository;
+import com.example.salaryadvance.config.JwtProperties;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
 import com.example.salaryadvance.security.JwtService;
@@ -47,6 +48,8 @@ class AdvanceEdgeCaseTest {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private JwtService jwtService;
+    @Autowired
+    private JwtProperties jwtProperties;
 
     private String employeeToken;
     private String adminToken;
@@ -241,8 +244,7 @@ class AdvanceEdgeCaseTest {
     }
 
     private String expiredToken(Long userId) {
-        String secret = "dGVzdC1qd3Qtc2VjcmV0LWF0LWxlYXN0LTMyLWJ5dGVzLWxvbmc=";
-        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        SecretKey key = Keys.hmacShaKeyFor(jwtProperties.getSecret().getBytes(StandardCharsets.UTF_8));
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(String.valueOf(userId))

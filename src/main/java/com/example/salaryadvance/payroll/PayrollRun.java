@@ -54,6 +54,11 @@ public class PayrollRun {
         this.createdAt = createdAt;
     }
 
+    public void recordSettlement(int settledCount, BigDecimal totalAmount) {
+        this.settledCount = settledCount;
+        this.totalAmount = totalAmount;
+    }
+
     public Long getId() {
         return id;
     }

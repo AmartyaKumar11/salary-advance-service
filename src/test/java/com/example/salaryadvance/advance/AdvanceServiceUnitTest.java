@@ -11,7 +11,6 @@ import com.example.salaryadvance.advance.dto.AdvanceResponse;
 import com.example.salaryadvance.advance.dto.CreateAdvanceRequest;
 import com.example.salaryadvance.auth.Role;
 import com.example.salaryadvance.auth.User;
-import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.common.IdempotencyKeyReuseException;
 import com.example.salaryadvance.common.PageRequestFactory;
 import com.example.salaryadvance.employee.Employee;
@@ -37,8 +36,6 @@ class AdvanceServiceUnitTest {
     @Mock
     private AdvanceStatusHistoryRepository historyRepository;
     @Mock
-    private UserRepository userRepository;
-    @Mock
     private AdvanceIdempotencyLookup idempotencyLookup;
     @Mock
     private AdvanceCreateTx advanceCreateTx;
@@ -57,7 +54,6 @@ class AdvanceServiceUnitTest {
                 employeeRepository,
                 advanceRequestRepository,
                 historyRepository,
-                userRepository,
                 idempotencyLookup,
                 advanceCreateTx,
                 advanceStatusTx,
@@ -70,22 +66,6 @@ class AdvanceServiceUnitTest {
         employee = new Employee(
                 user, employer, "E1", "Ada", new BigDecimal("10000.00"), true, Instant.parse("2026-01-01T00:00:00Z"));
         setId(employee, 10L);
-    }
-
-    @Test
-    void limitCalculation() {
-        assertThat(advanceService.wouldExceedLimit(
-                        new BigDecimal("10000.00"), new BigDecimal("3000.00"), new BigDecimal("1000.01")))
-                .isTrue();
-        assertThat(advanceService.wouldExceedLimit(
-                        new BigDecimal("10000.00"), new BigDecimal("3000.00"), new BigDecimal("1000.00")))
-                .isFalse();
-        assertThat(advanceService.wouldExceedLimit(
-                        new BigDecimal("10000.00"), BigDecimal.ZERO, new BigDecimal("4000.00")))
-                .isFalse();
-        assertThat(advanceService.wouldExceedLimit(
-                        new BigDecimal("10000.00"), BigDecimal.ZERO, new BigDecimal("4000.01")))
-                .isTrue();
     }
 
     @Test

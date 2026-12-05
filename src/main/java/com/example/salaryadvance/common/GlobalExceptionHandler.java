@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -125,6 +126,20 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 "Concurrent update",
                 "The resource was modified by another request; retry the operation",
+                request);
+        return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
+    // Lock-wait timeout or deadlock victim (CannotAcquireLockException is a subtype). The transaction rolled back
+    // whole, so the same request is safe to retry; 409 keeps one "concurrency conflict, retry" status for clients.
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ProblemDetail> handlePessimisticLock(
+            PessimisticLockingFailureException ex, HttpServletRequest request) {
+        log.warn("Lock conflict on {}: {}", request.getRequestURI(), ex.getClass().getSimpleName());
+        ProblemDetail problem = base(
+                HttpStatus.CONFLICT,
+                "Lock conflict",
+                "The resource is locked by another request; retry the operation",
                 request);
         return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }

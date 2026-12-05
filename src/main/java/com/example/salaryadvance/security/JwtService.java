@@ -11,8 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import javax.crypto.SecretKey;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -21,15 +19,10 @@ public class JwtService {
     private final SecretKey key;
     private final long expirationSeconds;
 
-    public JwtService(JwtProperties properties, Environment environment) {
+    public JwtService(JwtProperties properties) {
         String secret = properties.getSecret();
-        boolean testProfile = environment.acceptsProfiles(Profiles.of("test"));
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            if (!testProfile) {
-                throw new IllegalStateException(
-                        "JWT_SECRET must be set and at least 32 bytes outside the test profile");
-            }
-            secret = "dGVzdC1qd3Qtc2VjcmV0LWF0LWxlYXN0LTMyLWJ5dGVzLWxvbmc=";
+            throw new IllegalStateException("JWT_SECRET must be set and at least 32 bytes");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationSeconds = properties.getExpirationSeconds();

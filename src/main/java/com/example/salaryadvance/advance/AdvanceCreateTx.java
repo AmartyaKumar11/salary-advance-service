@@ -48,12 +48,11 @@ public class AdvanceCreateTx {
 
     @Transactional
     public AdvanceCreateResult create(Long userId, String idempotencyKey, CreateAdvanceRequest request) {
+        // Locking read must be the first statement: under MySQL REPEATABLE READ the snapshot is taken at the
+        // first plain read, so a plain read before the lock would make the outstanding sum miss rows
+        // committed by the transaction we waited on. This serializes creates per employee.
         Employee employee = employeeRepository
-                .findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Employee profile not found"));
-        // Serialize creates for one employee so outstanding + amount cannot overdraw the limit.
-        employee = employeeRepository
-                .findByIdForUpdate(employee.getId())
+                .findByUserIdForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee profile not found"));
 
         if (!employee.isActive()) {

@@ -76,10 +76,11 @@ class AdvanceRequestRepositoryTest {
     }
 
     @Test
-    void findByIdForUpdateReturnsRow() {
-        Optional<Employee> locked = employeeRepository.findByIdForUpdate(employee.getId());
+    void findByUserIdForUpdateReturnsRow() {
+        Optional<Employee> locked = employeeRepository.findByUserIdForUpdate(employee.getUser().getId());
         assertThat(locked).isPresent();
         assertThat(locked.get().getFullName()).isEqualTo("Ada Lovelace");
+        assertThat(employeeRepository.findByUserIdForUpdate(-1L)).isEmpty();
     }
 
     private void saveAdvance(String key, BigDecimal amount, AdvanceStatus status, Instant at) {

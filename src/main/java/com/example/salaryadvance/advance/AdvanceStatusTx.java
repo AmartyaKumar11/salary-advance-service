@@ -7,7 +7,6 @@ import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.common.ResourceNotFoundException;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,11 +44,8 @@ public class AdvanceStatusTx {
         Instant now = Instant.now();
         advance.setStatus(newStatus);
         advance.setUpdatedAt(now);
-        try {
-            advanceRequestRepository.saveAndFlush(advance);
-        } catch (ObjectOptimisticLockingFailureException ex) {
-            throw ex;
-        }
+        // Flush now so a stale @Version fails here (409) before the history row is written.
+        advanceRequestRepository.saveAndFlush(advance);
         historyRepository.save(new AdvanceStatusHistory(advance, from, newStatus, admin, now));
 
         List<StatusHistoryResponse> history = historyRepository

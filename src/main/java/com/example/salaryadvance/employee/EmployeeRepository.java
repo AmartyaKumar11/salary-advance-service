@@ -14,8 +14,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     Optional<Employee> findByUserId(Long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select e from Employee e where e.id = :id")
-    Optional<Employee> findByIdForUpdate(@Param("id") Long id);
+    @Query("select e from Employee e where e.user.id = :userId")
+    Optional<Employee> findByUserIdForUpdate(@Param("userId") Long userId);
 
     @Query("""
             select e from Employee e

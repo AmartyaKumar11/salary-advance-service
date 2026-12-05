@@ -23,10 +23,7 @@ public class AdminPayrollController {
     @PostMapping("/{employerId}")
     public ResponseEntity<PayrollRunResponse> run(
             @PathVariable Long employerId, @Valid @RequestBody PayrollRunRequest request) {
-        PayrollRunResponse response = payrollService.run(employerId, request.month());
-        if (response.replay()) {
-            return ResponseEntity.ok(response);
-        }
-        return ResponseEntity.ok(response);
+        // First run and replay both return 200; the body's replay flag tells them apart.
+        return ResponseEntity.ok(payrollService.run(employerId, request.month()));
     }
 }

@@ -4,7 +4,6 @@ import com.example.salaryadvance.advance.dto.AdvanceResponse;
 import com.example.salaryadvance.advance.dto.CreateAdvanceRequest;
 import com.example.salaryadvance.advance.dto.StatusHistoryResponse;
 import com.example.salaryadvance.auth.Role;
-import com.example.salaryadvance.auth.UserRepository;
 import com.example.salaryadvance.common.InvalidStateTransitionException;
 import com.example.salaryadvance.common.PageRequestFactory;
 import com.example.salaryadvance.common.PageResponse;
@@ -13,9 +12,6 @@ import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
 import com.example.salaryadvance.partner.DisbursementService;
 import com.example.salaryadvance.security.UserPrincipal;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,18 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AdvanceService {
 
-    private static final BigDecimal LIMIT_RATIO = new BigDecimal("0.40");
-    private static final Set<AdvanceStatus> OUTSTANDING = EnumSet.of(
-            AdvanceStatus.REQUESTED,
-            AdvanceStatus.APPROVED,
-            AdvanceStatus.DISBURSEMENT_PENDING,
-            AdvanceStatus.DISBURSED);
     private static final Set<String> SORT_FIELDS = Set.of("id", "amount", "requestedAt", "status");
 
     private final EmployeeRepository employeeRepository;
     private final AdvanceRequestRepository advanceRequestRepository;
     private final AdvanceStatusHistoryRepository historyRepository;
-    private final UserRepository userRepository;
     private final AdvanceIdempotencyLookup idempotencyLookup;
     private final AdvanceCreateTx advanceCreateTx;
     private final AdvanceStatusTx advanceStatusTx;
@@ -48,7 +37,6 @@ public class AdvanceService {
             EmployeeRepository employeeRepository,
             AdvanceRequestRepository advanceRequestRepository,
             AdvanceStatusHistoryRepository historyRepository,
-            UserRepository userRepository,
             AdvanceIdempotencyLookup idempotencyLookup,
             AdvanceCreateTx advanceCreateTx,
             AdvanceStatusTx advanceStatusTx,
@@ -57,7 +45,6 @@ public class AdvanceService {
         this.employeeRepository = employeeRepository;
         this.advanceRequestRepository = advanceRequestRepository;
         this.historyRepository = historyRepository;
-        this.userRepository = userRepository;
         this.idempotencyLookup = idempotencyLookup;
         this.advanceCreateTx = advanceCreateTx;
         this.advanceStatusTx = advanceStatusTx;
@@ -123,11 +110,6 @@ public class AdvanceService {
             }
         }
         return toResponseWithHistory(advance);
-    }
-
-    boolean wouldExceedLimit(BigDecimal monthlySalary, BigDecimal outstanding, BigDecimal newAmount) {
-        BigDecimal limit = monthlySalary.multiply(LIMIT_RATIO).setScale(2, RoundingMode.HALF_UP);
-        return outstanding.add(newAmount).compareTo(limit) > 0;
     }
 
     private AdvanceResponse toResponseWithHistory(AdvanceRequest advance) {

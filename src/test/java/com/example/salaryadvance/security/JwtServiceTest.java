@@ -2,8 +2,6 @@ package com.example.salaryadvance.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.example.salaryadvance.auth.Role;
 import com.example.salaryadvance.config.JwtProperties;
@@ -17,24 +15,19 @@ import java.util.Date;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 
 class JwtServiceTest {
 
     private static final String SECRET = "unit-test-jwt-secret-at-least-32-bytes-long!!";
 
     private JwtService jwtService;
-    private Environment environment;
 
     @BeforeEach
     void setUp() {
         JwtProperties properties = new JwtProperties();
         properties.setSecret(SECRET);
         properties.setExpirationSeconds(900);
-        environment = mock(Environment.class);
-        when(environment.acceptsProfiles(Profiles.of("test"))).thenReturn(false);
-        jwtService = new JwtService(properties, environment);
+        jwtService = new JwtService(properties);
     }
 
     @Test
@@ -70,12 +63,16 @@ class JwtServiceTest {
     }
 
     @Test
-    void shortSecretFailsOutsideTestProfile() {
-        JwtProperties properties = new JwtProperties();
-        properties.setSecret("too-short");
-        Environment env = mock(Environment.class);
-        when(env.acceptsProfiles(Profiles.of("test"))).thenReturn(false);
-        assertThatThrownBy(() -> new JwtService(properties, env))
+    void shortOrMissingSecretFailsFast() {
+        JwtProperties shortSecret = new JwtProperties();
+        shortSecret.setSecret("too-short");
+        assertThatThrownBy(() -> new JwtService(shortSecret))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_SECRET");
+
+        // No hidden fallback secret any more: the test profile supplies its own in application-test.yml.
+        JwtProperties missingSecret = new JwtProperties();
+        assertThatThrownBy(() -> new JwtService(missingSecret))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("JWT_SECRET");
     }
