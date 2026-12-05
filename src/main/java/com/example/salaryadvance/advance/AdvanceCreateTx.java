@@ -81,7 +81,7 @@ public class AdvanceCreateTx {
         BigDecimal limit = employee.getMonthlySalary().multiply(LIMIT_RATIO).setScale(2, RoundingMode.HALF_UP);
         BigDecimal headroom = limit.subtract(outstanding).setScale(2, RoundingMode.HALF_UP);
         if (outstanding.add(amount).compareTo(limit) > 0) {
-            throw new BusinessRuleViolationException(
+            throw new AdvanceLimitExceededException(
                     "Advance would exceed 40% of monthly salary. limit=" + limit + ", headroom=" + headroom);
         }
 

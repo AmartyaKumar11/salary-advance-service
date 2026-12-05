@@ -28,6 +28,9 @@ springdoc:
     enabled: true
 
 logging:
+  structured:
+    format:
+      console: ""   # human-readable lines locally; JSON is for deployed environments
   level:
     org.hibernate.SQL: DEBUG
     com.example.salaryadvance: DEBUG

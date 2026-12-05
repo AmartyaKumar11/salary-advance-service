@@ -20,5 +20,15 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build and test
-        run: ./mvnw -B clean verify
+      # all-tests = fast H2 suite + real MySQL 8.4 suite via Testcontainers (Docker is preinstalled on ubuntu-latest).
+      - name: Build and test (H2 + MySQL)
+        run: ./mvnw -B clean verify -Pall-tests
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -20,6 +20,11 @@ management:
     web:
       exposure:
         include: health,info
+  # Prometheus is off by default; the "metrics" profile enables it on a separate, internal management port.
+  prometheus:
+    metrics:
+      export:
+        enabled: false
   endpoint:
     health:
       show-details: never
@@ -38,6 +43,13 @@ server:
 logging:
   level:
     root: INFO
+  pattern:
+    # Used by the plain-text format (dev/test); the JSON format adds the MDC requestId as its own field.
+    correlation: "[%X{requestId:-}] "
+  structured:
+    format:
+      # JSON (Elastic Common Schema) by default, i.e. every profile that does not override it (prod, metrics).
+      console: ecs
 
 app:
   jwt:

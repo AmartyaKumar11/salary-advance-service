@@ -32,6 +32,7 @@ public class AdvanceService {
     private final AdvanceStatusTx advanceStatusTx;
     private final PageRequestFactory pageRequestFactory;
     private final DisbursementService disbursementService;
+    private final AdvanceMetrics metrics;
 
     public AdvanceService(
             EmployeeRepository employeeRepository,
@@ -41,7 +42,8 @@ public class AdvanceService {
             AdvanceCreateTx advanceCreateTx,
             AdvanceStatusTx advanceStatusTx,
             PageRequestFactory pageRequestFactory,
-            DisbursementService disbursementService) {
+            DisbursementService disbursementService,
+            AdvanceMetrics metrics) {
         this.employeeRepository = employeeRepository;
         this.advanceRequestRepository = advanceRequestRepository;
         this.historyRepository = historyRepository;
@@ -50,13 +52,23 @@ public class AdvanceService {
         this.advanceStatusTx = advanceStatusTx;
         this.pageRequestFactory = pageRequestFactory;
         this.disbursementService = disbursementService;
+        this.metrics = metrics;
     }
 
     public AdvanceResponseCreate create(Long userId, String idempotencyKey, CreateAdvanceRequest request) {
         validateIdempotencyKey(idempotencyKey);
         try {
             AdvanceCreateResult result = advanceCreateTx.create(userId, idempotencyKey, request);
+            // Counted here, after advanceCreateTx has committed, so a rolled-back create is never counted.
+            if (result.replay()) {
+                metrics.replayed();
+            } else {
+                metrics.created();
+            }
             return new AdvanceResponseCreate(toResponseWithHistory(result.advance()), result.replay());
+        } catch (AdvanceLimitExceededException ex) {
+            metrics.limitRejected();
+            throw ex;
         } catch (DataIntegrityViolationException ex) {
             // Unique key race: re-read in a new transaction and treat as replay.
             Employee employee = employeeRepository
@@ -65,6 +77,7 @@ public class AdvanceService {
             AdvanceRequest existing = idempotencyLookup
                     .findByEmployeeAndKey(employee.getId(), idempotencyKey)
                     .orElseThrow(() -> ex);
+            metrics.replayed();
             return new AdvanceResponseCreate(toResponseWithHistory(existing), true);
         }
     }

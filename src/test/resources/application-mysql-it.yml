@@ -18,6 +18,9 @@ partner:
     seed: 42
 
 logging:
+  structured:
+    format:
+      console: ""   # human-readable lines locally; JSON is for deployed environments
   level:
     org.testcontainers: INFO
     com.github.dockerjava: WARN

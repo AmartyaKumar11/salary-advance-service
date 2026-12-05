@@ -16,6 +16,7 @@ The focus is on getting money-related state changes right under retries and conc
 | ORM | Hibernate / Spring Data JPA, `ddl-auto: validate` |
 | Auth | Spring Security, JWT HS256 via jjwt 0.12.6, BCrypt password hashing |
 | Errors | RFC 7807 `ProblemDetail` responses |
+| Observability | `X-Request-Id` correlation filter, ECS JSON logs (Spring Boot structured logging) outside dev/test, Micrometer 1.15.12 + Prometheus registry (opt-in `metrics` profile) |
 | Tests | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, H2 in MySQL mode, spring-security-test; Testcontainers 1.21.4 with MySQL 8.4 for real-database tests |
 | Container | Multi-stage Dockerfile (Maven 3.9.9 build, Temurin 21 JDK runtime), docker-compose with MySQL 8 |
 
@@ -35,6 +36,7 @@ Package-by-feature under `com.example.salaryadvance`:
 | `partner` | Disbursement through `PartnerClient` (`SimulatedPartnerClient` implementation), attempt tracking, retry limit, timeout reconciliation |
 | `payroll` | Payroll run per employer and month: settles `DISBURSED` → `REPAID`, idempotent per (employer, month); optional cron scheduler |
 | `report` | Admin summary: per-employer aggregates and frequent requesters (last 30 days) |
+| `observability` | `CorrelationIdFilter` (request id in MDC and `X-Request-Id`), `ManagementPort` (lets `SecurityConfig` recognise the internal actuator port) |
 
 Request flow: Controller (DTO validation + authenticated principal) → Service (`@Transactional`, business rules) → Spring Data repository → DTO record response. Entities are never returned from the API.
 
@@ -96,7 +98,8 @@ sequenceDiagram
 
 - **Simulated bank partner.** `SimulatedPartnerClient` decides outcomes with a seeded random generator, using the configured failure and timeout rates, and keeps them in memory. There is no real payment integration, and after a restart an earlier `TIMEOUT` cannot be reconciled (`Unknown partner reference`).
 - **No refresh tokens and no revocation.** Access tokens are valid until they expire (15 minutes). Logout and token blacklisting are not implemented.
-- **Real-MySQL tests are opt-in and not yet in CI.** The default build runs on H2 in MySQL mode (Hibernate `create-drop`, no Flyway). The Testcontainers suite, which covers InnoDB locking, REPEATABLE READ snapshots and the Flyway migrations, runs only with `-Pmysql-tests` or `-Pall-tests` and needs Docker. CI still runs only the H2 build.
+- **Real-MySQL tests need Docker locally.** The default local build runs on H2 in MySQL mode (Hibernate `create-drop`, no Flyway). The Testcontainers suite, which covers InnoDB locking, REPEATABLE READ snapshots and the Flyway migrations, runs locally only with `-Pmysql-tests` or `-Pall-tests`. CI runs both suites (`-Pall-tests`).
+- **No access log or distributed tracing.** The request id is in the MDC, so it appears on every line the app logs during a request, but the app itself writes few log lines per request at INFO. There is no tracing (Micrometer Tracing/OpenTelemetry) and the id is not propagated to the bank partner.
 - **Deployment not verified.** The Docker Compose stack runs locally (verified 2026-12-05), but no production or cloud deployment has been tested.
 
 Advance lifecycle:
@@ -144,6 +147,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ADMIN_PASSWORD` | **yes** for seeding | none | Admin password; seeding is skipped if blank |
 | `PARTNER_SIMULATED_FAILURE_RATE` / `PARTNER_SIMULATED_TIMEOUT_RATE` | no | `0.0` | Simulated bank behaviour (0.0–1.0) |
 | `PAYROLL_SCHEDULER_ENABLED` | no | `false` | Enable the daily payroll cron (`0 0 6 * * *`, UTC) |
+| `MANAGEMENT_PORT` | no | `8081` | Internal actuator port, used only with the `metrics` profile (see Observability) |
 
 Generate a JWT secret with, for example, `openssl rand -base64 48`.
 
@@ -208,6 +212,34 @@ All paths except `/api/auth/**` and `/actuator/health|info` require `Authorizati
 | GET | `/actuator/health` | public | Health check |
 | GET | `/actuator/info` | public | App info |
 
+## Observability
+
+**Request id.** `CorrelationIdFilter` runs before Spring Security. It accepts a client `X-Request-Id` if it matches `[A-Za-z0-9._-]{1,64}`, otherwise generates a UUID. It puts the id in the MDC as `requestId`, returns it in the `X-Request-Id` response header (on errors and 401s too), and clears the MDC when the request ends.
+
+**Logs.** By default, i.e. in every profile except `dev` and `test`, console logs are JSON in Elastic Common Schema format (Spring Boot structured logging). The MDC `requestId` is a top-level field:
+
+```json
+{"@timestamp":"...","log":{"level":"DEBUG","logger":"org.springframework.security.web.FilterChainProxy"},"message":"Securing GET /api/advances","requestId":"verify-json-1","ecs":{"version":"8.11"}}
+```
+
+`dev` and the test profiles keep readable lines, with the id in brackets: `... [649f8e30-...] o.s.api.AbstractOpenApiResource : ...`.
+
+**Metrics** (off by default). Activate the `metrics` profile (`SPRING_PROFILES_ACTIVE=metrics`, or `dev,metrics`):
+- Actuator, including `health` and `info`, moves to a separate management port, `MANAGEMENT_PORT` (default `8081`), and `/actuator/prometheus` is exposed there.
+- Keep that port on an internal network only; never publish it.
+- `SecurityConfig` permits the management port without a JWT (for scrapers) and always denies `/actuator/prometheus` on the application port.
+
+Custom counters:
+
+| Prometheus series | Meaning |
+|---|---|
+| `salaryadvance_advances_creations_total` | New advances created (replays excluded) |
+| `salaryadvance_advances_replays_total` | Create requests answered from an existing advance (same Idempotency-Key) |
+| `salaryadvance_advances_limit_rejections_total` | Create requests rejected by the 40% limit |
+| `salaryadvance_disbursement_outcomes_total{stage, outcome}` | Partner answers applied; `stage` = `disburse`/`reconcile`, `outcome` = `success`/`failure`/`timeout` |
+
+Counters are incremented only after the relevant transaction has committed. The creation counter is not called `..._created` because Prometheus/OpenMetrics reserves the `_created` suffix and the client strips it.
+
 ## Tests
 
 There are two suites, split by the JUnit tag `mysql`:
@@ -215,10 +247,12 @@ There are two suites, split by the JUnit tag `mysql`:
 ```bash
 ./mvnw clean verify                  # fast suite: H2 (MySQL mode), no Docker or env vars needed
 ./mvnw clean verify -Pmysql-tests    # real MySQL 8.4 via Testcontainers only (needs Docker)
-./mvnw clean verify -Pall-tests      # both
+./mvnw clean verify -Pall-tests      # both (this is what CI runs)
 ```
 
-**Fast suite (H2, `test` profile):** the JWT service, auth endpoints, the advance state machine, idempotent create and replay, the 40% limit, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency (including the concurrent-loser path) and reporting aggregates.
+CI uploads `target/surefire-reports/` as an artifact when the build fails.
+
+**Fast suite (H2, `test` profile):** the JWT service, auth endpoints, the advance state machine, idempotent create and replay, the 40% limit, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency (including the concurrent-loser path), reporting aggregates, the correlation-id filter, business counters, and Prometheus exposure (never on the application port).
 
 **Real-MySQL suite (`mysql-it` profile, classes ending in `MySqlTest`):** these extend `AbstractMySqlIntegrationTest`, which starts one `mysql:8.4` container per JVM and shares it, and one Spring context, across all classes. Flyway runs and Hibernate validates, exactly as in production. They cover:
 - **The stale-snapshot limit race:** 8 concurrent creates with different keys against a 4,000.00 limit. Exactly 4 are accepted; the old lock-after-read code accepted all 8 (see `docs/study/phase-1.md`).

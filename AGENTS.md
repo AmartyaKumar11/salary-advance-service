@@ -24,4 +24,9 @@ Follow SPEC.md. This file is a short reminder of non-negotiables.
 9. Use `@MockitoBean`, never `@MockBean`.
 10. Out of scope: payments, frontend, Kafka, microservices, multi-tenancy, email/SMS, cache, refresh tokens, OAuth social.
 
+## Observability (Phase 2)
+
+- Every request carries `X-Request-Id` / MDC `requestId` (`observability.CorrelationIdFilter`); never log a client value that bypasses its validation.
+- Metrics only through the opt-in `metrics` profile on the separate management port. Never expose `/actuator/prometheus` on the application port; increment business counters only after the transaction commits.
+
 Any decision not in SPEC.md goes in `docs/decisions.md` with one line of reasoning.

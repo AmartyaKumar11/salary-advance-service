@@ -1,5 +1,6 @@
 package com.example.salaryadvance.config;
 
+import com.example.salaryadvance.observability.ManagementPort;
 import com.example.salaryadvance.security.JwtAuthFilter;
 import com.example.salaryadvance.security.ProblemAccessDeniedHandler;
 import com.example.salaryadvance.security.ProblemAuthenticationEntryPoint;
@@ -26,16 +27,19 @@ public class SecurityConfig {
     private final ProblemAuthenticationEntryPoint authenticationEntryPoint;
     private final ProblemAccessDeniedHandler accessDeniedHandler;
     private final boolean apiDocsPublic;
+    private final ManagementPort managementPort;
 
     public SecurityConfig(
             JwtAuthFilter jwtAuthFilter,
             ProblemAuthenticationEntryPoint authenticationEntryPoint,
             ProblemAccessDeniedHandler accessDeniedHandler,
-            Environment environment) {
+            Environment environment,
+            ManagementPort managementPort) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
         this.apiDocsPublic = environment.acceptsProfiles(Profiles.of("dev"));
+        this.managementPort = managementPort;
     }
 
     @Bean
@@ -47,6 +51,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> {
+                    // Separate actuator port (metrics profile): internal only, never published, so no JWT for scrapers.
+                    auth.requestMatchers(managementPort::matches).permitAll();
+                    // On the application port metrics are never served, whatever the exposure settings say.
+                    auth.requestMatchers("/actuator/prometheus", "/actuator/prometheus/**").denyAll();
                     auth.requestMatchers("/api/auth/**").permitAll()
                             .requestMatchers("/actuator/health", "/actuator/info").permitAll();
                     if (apiDocsPublic) {

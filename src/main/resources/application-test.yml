@@ -24,3 +24,8 @@ partner:
     failure-rate: 0.0
     timeout-rate: 0.0
     seed: 42
+
+logging:
+  structured:
+    format:
+      console: ""   # readable test output

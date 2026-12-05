@@ -1,0 +1,14 @@
+# Opt-in metrics: SPRING_PROFILES_ACTIVE=...,metrics
+# Actuator moves to its own port (health and info included). Keep that port on the internal network only:
+# never publish it to the host or the internet. SecurityConfig denies /actuator/prometheus on the app port.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  prometheus:
+    metrics:
+      export:
+        enabled: true

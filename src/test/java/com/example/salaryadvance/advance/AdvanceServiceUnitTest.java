@@ -16,6 +16,7 @@ import com.example.salaryadvance.common.PageRequestFactory;
 import com.example.salaryadvance.employee.Employee;
 import com.example.salaryadvance.employee.EmployeeRepository;
 import com.example.salaryadvance.employer.Employer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -58,7 +59,8 @@ class AdvanceServiceUnitTest {
                 advanceCreateTx,
                 advanceStatusTx,
                 new PageRequestFactory(),
-                disbursementService);
+                disbursementService,
+                new AdvanceMetrics(new SimpleMeterRegistry()));
         user = new User("e@example.com", "hash", Role.EMPLOYEE, Instant.parse("2026-01-01T00:00:00Z"));
         setId(user, 1L);
         Employer employer = new Employer("Acme", 1, true, Instant.parse("2026-01-01T00:00:00Z"));

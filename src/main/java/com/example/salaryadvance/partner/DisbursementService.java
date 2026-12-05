@@ -17,16 +17,19 @@ public class DisbursementService {
     private final DisbursementAttemptRepository attemptRepository;
     private final PartnerClient partnerClient;
     private final DisbursementTx disbursementTx;
+    private final DisbursementMetrics metrics;
 
     public DisbursementService(
             AdvanceRequestRepository advanceRequestRepository,
             DisbursementAttemptRepository attemptRepository,
             PartnerClient partnerClient,
-            DisbursementTx disbursementTx) {
+            DisbursementTx disbursementTx,
+            DisbursementMetrics metrics) {
         this.advanceRequestRepository = advanceRequestRepository;
         this.attemptRepository = attemptRepository;
         this.partnerClient = partnerClient;
         this.disbursementTx = disbursementTx;
+        this.metrics = metrics;
     }
 
     public AdvanceResponse start(Long advanceId, Long adminUserId) {
@@ -34,8 +37,10 @@ public class DisbursementService {
         // Partner call sits outside the DB transaction so a slow/hung bank call cannot hold row locks
         // or keep a connection checked out; PENDING is already committed and recoverable via reconcile.
         PartnerOutcome outcome = partnerClient.disburse(pending.partnerReference(), pending.amount());
-        return disbursementTx.applyPartnerResult(
+        AdvanceResponse response = disbursementTx.applyPartnerResult(
                 advanceId, pending.attemptId(), pending.partnerReference(), outcome, adminUserId);
+        metrics.record(DisbursementMetrics.Stage.DISBURSE, outcome); // after the result transaction committed
+        return response;
     }
 
     public AdvanceResponse reconcile(Long advanceId, Long adminUserId) {
@@ -52,7 +57,9 @@ public class DisbursementService {
             throw new InvalidStateTransitionException("Advance is not awaiting reconciliation");
         }
         PartnerOutcome outcome = partnerClient.lookup(latest.getPartnerReference());
-        return disbursementTx.applyPartnerResult(
+        AdvanceResponse response = disbursementTx.applyPartnerResult(
                 advanceId, latest.getId(), latest.getPartnerReference(), outcome, adminUserId);
+        metrics.record(DisbursementMetrics.Stage.RECONCILE, outcome);
+        return response;
     }
 }
