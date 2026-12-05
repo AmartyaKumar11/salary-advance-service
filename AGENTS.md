@@ -8,6 +8,7 @@ Follow SPEC.md. This file is a short reminder of non-negotiables.
 - MySQL 8 + Flyway; JPA with `ddl-auto: validate`
 - JWT HS256 via jjwt 0.12.x, BCrypt, ProblemDetail errors
 - Tests: JUnit 5, Mockito, MockMvc, `@DataJpaTest` + H2 (MySQL mode)
+- Real-DB tests: Testcontainers MySQL 8.4, `@Tag("mysql")`, extend `AbstractMySqlIntegrationTest`; excluded from the default build, run with `-Pmysql-tests` / `-Pall-tests`
 - Base package: `com.example.salaryadvance`
 
 ## Conventions (SPEC §14)

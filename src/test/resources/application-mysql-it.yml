@@ -1,0 +1,23 @@
+# Real-MySQL integration tests (Testcontainers). Datasource comes from AbstractMySqlIntegrationTest.
+# Flyway stays enabled and Hibernate stays on ddl-auto=validate, exactly as in application.yml.
+spring:
+  jpa:
+    show-sql: false
+
+app:
+  admin:
+    seed: false
+  jwt:
+    secret: bXlzcWwtaXQtand0LXNlY3JldC1hdC1sZWFzdC0zMi1ieXRlcw==
+    expiration-seconds: 900
+
+partner:
+  simulated:
+    failure-rate: 0.0
+    timeout-rate: 0.0
+    seed: 42
+
+logging:
+  level:
+    org.testcontainers: INFO
+    com.github.dockerjava: WARN

@@ -68,4 +68,17 @@ Fixes found during this pass (not migration edits — V2/V3 already applied):
 - **Dead code removed:** duplicate `LIMIT_RATIO`/`OUTSTANDING`/`wouldExceedLimit` and unused `UserRepository` in `AdvanceService`; the limit boundaries are now tested against the real check in `AdvanceCreateTxUnitTest`. No-op catch/rethrow in `AdvanceStatusTx`; identical branches in `AdminPayrollController.run`.
 - **V4 verified on MySQL 8** (compose volume previously at v3): `Successfully applied 1 migration to schema salary_advance, now at version v4`, app started with `ddl-auto=validate`, and `POST /api/auth/login` as `system@salary-advance.local` / `password` returned 401. Payroll run then replay on MySQL returned the same run id with `replay:false`, then `replay:true`. The real-MySQL concurrency behaviour of the lock-first fix is **not run** yet (Phase 1).
 
+## Phase 1 real-database tests — 2026-12-05
+
+- **Testcontainers 1.21.4** (`org.testcontainers:mysql`, test scope), the version managed by the Spring Boot 3.5.16 BOM; no override, so Boot upgrades keep it compatible.
+- **Image `mysql:8.4`**: the current 8.x LTS line, and the same major/minor as the compose image (`mysql:8`, which resolved to 8.4.13 locally).
+- **Singleton container + `@DynamicPropertySource`** in `AbstractMySqlIntegrationTest`: one container per JVM (Ryuk cleans it up) instead of `@Container` per class, which would restart MySQL and evict the cached Spring context for every class. Measured: the first MySQL test class took ~24 s (container + context), the others ~1 s each.
+- **Tag `mysql`, excluded by default; profiles `mysql-tests` and `all-tests`**: `./mvnw clean verify` stays Docker-free and fast for local runs and the current CI job. Empty `groups`/`excludedGroups` mean "no filter" (`none` in a JUnit tag expression means "untagged", so it cannot be used as a no-op).
+- **Separate `mysql-it` profile** (src/test/resources), not `test`: `test` forces H2 + `create-drop` + no Flyway, which would defeat the point. `mysql-it` keeps Flyway and `ddl-auto=validate` from `application.yml`.
+- **Deterministic interleavings via real row locks**, not sleeps: a raw JDBC transaction holds `SELECT ... FOR UPDATE` (or an uncommitted unique key), and the test waits until MySQL reports the expected number of lock waits before releasing it.
+- **Lock waits read from `performance_schema.data_lock_waits`, not `information_schema.innodb_trx`**: with 50 ms polling, `innodb_trx` never showed the two blocked UPDATEs even though `SHOW FULL PROCESSLIST` had both in state `updating` (the InnoDB INFORMATION_SCHEMA tables are served from a cache). `performance_schema` reported them immediately.
+- **Stale-snapshot race proof**: `AdvanceLimitRaceMySqlTest` (8 × 1000.00 against a 4000.00 limit, repeated 5 times) failed 5/5 with the old plain-read-before-lock order (`expected: 4000.00 but was: 8000.00`, all 8 accepted) and passes 5/5 with Phase 0's lock-first fix. The temporary revert was a 4-line patch, restored from a backup with `git diff` confirmed empty. Details in `docs/study/phase-1.md`.
+- **Flyway upgrade test uses a throwaway database** in the same container (created and dropped as root), so migrating from V1 with legacy rows never disturbs the shared schema.
+- **Not run:** the MySQL suite in CI (planned for Phase 2), and any MySQL version other than 8.4.
+
 Still not verified: free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.

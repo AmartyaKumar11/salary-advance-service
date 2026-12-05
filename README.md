@@ -16,7 +16,7 @@ The focus is on getting money-related state changes right under retries and conc
 | ORM | Hibernate / Spring Data JPA, `ddl-auto: validate` |
 | Auth | Spring Security, JWT HS256 via jjwt 0.12.6, BCrypt password hashing |
 | Errors | RFC 7807 `ProblemDetail` responses |
-| Tests | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, H2 in MySQL mode, spring-security-test |
+| Tests | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, H2 in MySQL mode, spring-security-test; Testcontainers 1.21.4 with MySQL 8.4 for real-database tests |
 | Container | Multi-stage Dockerfile (Maven 3.9.9 build, Temurin 21 JDK runtime), docker-compose with MySQL 8 |
 
 ## Architecture
@@ -79,7 +79,7 @@ sequenceDiagram
 
 **Idempotent create with a request fingerprint.** `POST /api/advances` requires an `Idempotency-Key` header. Each advance stores the key plus a SHA-256 fingerprint of `employeeId|amount|trimmed reason` (`AdvanceFingerprint`). A repeat with the same key and the same fingerprint returns the original advance with `200` and `Idempotent-Replay: true`. The same key with a different payload returns `422`, so a key cannot be silently reused for a different request. The database enforces `UNIQUE(employee_id, idempotency_key)` as a backstop. If two identical requests race past the lookup, the loser's insert fails, and `AdvanceService` re-reads the winner in a new transaction (`AdvanceIdempotencyLookup`, `REQUIRES_NEW`) and returns it as a replay.
 
-**Pessimistic lock for the 40% limit.** The rule is: the sum of outstanding advances (`REQUESTED`, `APPROVED`, `DISBURSEMENT_PENDING`, `DISBURSED`) plus the new amount must not exceed 40% of monthly salary. That is a read-then-write check across multiple rows, which an optimistic version on any single row cannot protect. `AdvanceCreateTx` therefore takes `SELECT ... FOR UPDATE` on the employee row (`EmployeeRepository.findByUserIdForUpdate`, `PESSIMISTIC_WRITE`) before summing. Concurrent creates for the same employee queue behind each other, while different employees don't contend. The locking read is deliberately the first statement in the transaction: under MySQL `REPEATABLE READ` the snapshot is taken at the first plain read, so a plain read before the lock would let the outstanding sum miss an advance committed by the request we waited on. `AdvanceConcurrencyTest` covers two parallel requests that are each within the limit but together exceed it: exactly one succeeds.
+**Pessimistic lock for the 40% limit.** The rule is: the sum of outstanding advances (`REQUESTED`, `APPROVED`, `DISBURSEMENT_PENDING`, `DISBURSED`) plus the new amount must not exceed 40% of monthly salary. That is a read-then-write check across multiple rows, which an optimistic version on any single row cannot protect. `AdvanceCreateTx` therefore takes `SELECT ... FOR UPDATE` on the employee row (`EmployeeRepository.findByUserIdForUpdate`, `PESSIMISTIC_WRITE`) before summing. Concurrent creates for the same employee queue behind each other, while different employees don't contend. The locking read is deliberately the first statement in the transaction: under MySQL `REPEATABLE READ` the snapshot is taken at the first plain read, so a plain read before the lock would let the outstanding sum miss an advance committed by the request we waited on. `AdvanceConcurrencyTest` (H2) covers two parallel requests that are each within the limit but together exceed it: exactly one succeeds. `AdvanceLimitRaceMySqlTest` runs 8 concurrent requests on real MySQL; it fails on the old plain-read-before-lock order and passes with the fix.
 
 **`@Version` for status changes.** `AdvanceRequest` has a `@Version` column. Admin status transitions (`AdvanceStatusTx`, `DisbursementTx`) load, validate against `AdvanceStateMachine`, and `saveAndFlush`. If two admins change the same advance concurrently, the second write fails with an optimistic-lock exception, which maps to `409 Concurrent update`. Status changes are single-row and rarely contended, so optimistic locking avoids holding locks. Lock-wait timeouts and deadlocks (`PessimisticLockingFailureException`, including `CannotAcquireLockException`) also map to `409` (`Lock conflict`): the transaction rolled back whole, so the request is safe to retry, and clients get one "concurrency conflict, retry" status.
 
@@ -96,7 +96,7 @@ sequenceDiagram
 
 - **Simulated bank partner.** `SimulatedPartnerClient` decides outcomes with a seeded random generator, using the configured failure and timeout rates, and keeps them in memory. There is no real payment integration, and after a restart an earlier `TIMEOUT` cannot be reconciled (`Unknown partner reference`).
 - **No refresh tokens and no revocation.** Access tokens are valid until they expire (15 minutes). Logout and token blacklisting are not implemented.
-- **Tests run on H2, not MySQL.** The test profile uses H2 in MySQL mode with Hibernate `create-drop` rather than the Flyway migrations. MySQL-specific behaviour (ENUM columns, `FOR UPDATE` semantics, the migrations themselves) is not exercised by the automated tests. The V1–V3 migrations were verified manually against MySQL 8 (see `docs/decisions.md`).
+- **Real-MySQL tests are opt-in and not yet in CI.** The default build runs on H2 in MySQL mode (Hibernate `create-drop`, no Flyway). The Testcontainers suite, which covers InnoDB locking, REPEATABLE READ snapshots and the Flyway migrations, runs only with `-Pmysql-tests` or `-Pall-tests` and needs Docker. CI still runs only the H2 build.
 - **Deployment not verified.** The Docker Compose stack runs locally (verified 2026-12-05), but no production or cloud deployment has been tested.
 
 Advance lifecycle:
@@ -210,14 +210,22 @@ All paths except `/api/auth/**` and `/actuator/health|info` require `Authorizati
 
 ## Tests
 
-Tests run on H2 (MySQL mode) with the `test` profile, so no MySQL or env vars are needed:
+There are two suites, split by the JUnit tag `mysql`:
 
 ```bash
-./mvnw test              # unit + integration tests
-./mvnw clean verify      # full build
+./mvnw clean verify                  # fast suite: H2 (MySQL mode), no Docker or env vars needed
+./mvnw clean verify -Pmysql-tests    # real MySQL 8.4 via Testcontainers only (needs Docker)
+./mvnw clean verify -Pall-tests      # both
 ```
 
-Coverage includes the JWT service, auth endpoints, the advance state machine, idempotent create and replay, the 40% limit under concurrent requests, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency and reporting aggregates.
+**Fast suite (H2, `test` profile):** the JWT service, auth endpoints, the advance state machine, idempotent create and replay, the 40% limit, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency (including the concurrent-loser path) and reporting aggregates.
+
+**Real-MySQL suite (`mysql-it` profile, classes ending in `MySqlTest`):** these extend `AbstractMySqlIntegrationTest`, which starts one `mysql:8.4` container per JVM and shares it, and one Spring context, across all classes. Flyway runs and Hibernate validates, exactly as in production. They cover:
+- **The stale-snapshot limit race:** 8 concurrent creates with different keys against a 4,000.00 limit. Exactly 4 are accepted; the old lock-after-read code accepted all 8 (see `docs/study/phase-1.md`).
+- **Same-key concurrent creates:** exactly one advance and one history row; every other call is a replay with the same id.
+- **Concurrent status changes on one advance:** one `200`, one `409 Concurrent update` from `@Version`; `version` is 1 and there is one history row.
+- **Concurrent first payroll runs:** one run row, each advance settled once. A deterministic variant blocks the service on an uncommitted winner row and checks the duplicate-key path returns the winner's summary and changes nothing.
+- **Flyway:** V1–V4 on a fresh database with `ddl-auto=validate`, and an upgrade from V1 with legacy data through V2's `employer_name` → `employers` migration and V4.
 
 ## Further reading
 

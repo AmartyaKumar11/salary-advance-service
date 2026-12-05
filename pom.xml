@@ -21,6 +21,9 @@
     <java.version>21</java.version>
     <jjwt.version>0.12.6</jjwt.version>
     <springdoc.version>2.10.1</springdoc.version>
+    <!-- Default build runs only the fast H2 tests; see the mysql-tests / all-tests profiles. -->
+    <test.groups></test.groups>
+    <test.excludedGroups>mysql</test.excludedGroups>
   </properties>
 
   <dependencies>
@@ -95,6 +98,12 @@
       <artifactId>h2</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Version managed by the Spring Boot BOM (testcontainers.version). -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>mysql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -103,6 +112,33 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <groups>${test.groups}</groups>
+          <excludedGroups>${test.excludedGroups}</excludedGroups>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Only the real-MySQL (Testcontainers) tests; needs Docker. -->
+    <profile>
+      <id>mysql-tests</id>
+      <properties>
+        <test.groups>mysql</test.groups>
+        <test.excludedGroups></test.excludedGroups>
+      </properties>
+    </profile>
+    <!-- Everything: fast H2 tests plus the real-MySQL tests; needs Docker. -->
+    <profile>
+      <id>all-tests</id>
+      <properties>
+        <test.groups></test.groups>
+        <test.excludedGroups></test.excludedGroups>
+      </properties>
+    </profile>
+  </profiles>
 </project>
