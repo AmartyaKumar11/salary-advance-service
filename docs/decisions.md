@@ -5,7 +5,7 @@
 - `spring.config.import: optional:file:.env[.properties]` in `application-dev.yml` so a plain KEY=value `.env` loads without exporting vars in the shell.
 
 - Entity @Table(uniqueConstraints=...) on AdvanceRequest so H2 create-drop enforces the same unique key as Flyway for repository tests.
-- equest_fingerprint uses columnDefinition=CHAR(64) so Hibernate validate matches Flyway CHAR (not VARCHAR).
+- `request_fingerprint` uses columnDefinition=CHAR(64) so Hibernate validate matches Flyway CHAR (not VARCHAR).
 
 - ConflictException maps duplicate email to 409 (SPEC auth rule; not listed in section 7 exception set).
 - Exclude UserDetailsServiceAutoConfiguration; auth is JWT-only, no in-memory default user.
@@ -33,5 +33,8 @@ Fixes found during this pass (not migration edits — V2/V3 already applied):
 
 - `PayrollRun.payroll_month` needs `columnDefinition = "CHAR(7)"` or Hibernate validate fails on MySQL CHAR vs VARCHAR.
 - `SimulatedPartnerClient.lookup` after TIMEOUT must settle to SUCCESS/FAILURE; returning TIMEOUT forever stuck reconcile.
+
+- `application-dev.yml` gives local-dev defaults only for non-secret values (DB_URL, DB_USERNAME, ADMIN_EMAIL); DB_PASSWORD, JWT_SECRET and ADMIN_PASSWORD have no default so a missing secret fails fast instead of running on a value committed to a public repo.
+- `application-example.properties` at the repo root (not in `src/main/resources`) so it documents every setting without being packaged into the jar.
 
 Still not verified: Docker Compose container run; free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.

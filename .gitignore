@@ -1,13 +1,30 @@
-.env
+# Build output
 target/
+build/
+out/
+.gradle/
+
+# IDE
 .idea/
-.vscode/
 *.iml
 *.ipr
 *.iws
+.vscode/
 .classpath
 .project
 .settings/
+.factorypath
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+application-local.*
+
+# Logs
+*.log
+logs/
+
+# OS
 .DS_Store
 Thumbs.db
-*.log
