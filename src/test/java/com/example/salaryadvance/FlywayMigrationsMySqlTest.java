@@ -28,12 +28,12 @@ class FlywayMigrationsMySqlTest extends AbstractMySqlIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void freshDatabaseAppliesV1ToV4AndHibernateValidates() {
+    void freshDatabaseAppliesV1ToV5AndHibernateValidates() {
         // The context only starts if Hibernate's ddl-auto=validate accepts the migrated schema.
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
 
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertThat(applied).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4");
+        assertThat(applied).extracting(m -> m.getVersion().getVersion()).containsExactly("1", "2", "3", "4", "5");
         assertThat(applied).allSatisfy(m -> assertThat(m.getState()).isEqualTo(MigrationState.SUCCESS));
         assertThat(flyway.info().pending()).isEmpty();
         flyway.validate();
@@ -69,7 +69,7 @@ class FlywayMigrationsMySqlTest extends AbstractMySqlIntegrationTest {
             latest.migrate();
             latest.validate();
 
-            assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("4");
+            assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("5");
             List<Map<String, Object>> employers = legacy.queryForList("SELECT name FROM employers ORDER BY name");
             assertThat(employers).extracting(r -> r.get("name")).containsExactly("Acme", "Globex");
             assertThat(legacy.queryForObject(
