@@ -24,13 +24,8 @@ public class LoginAttemptTx {
     }
 
     @Transactional
-    public Long reserve(String username, String ip, Instant now) {
-        return repository.save(new LoginAttempt(username, ip, now)).getId();
-    }
-
-    @Transactional
-    public void release(Long attemptId) {
-        repository.deleteById(attemptId);
+    public void reserve(String username, String ip, Instant now) {
+        repository.save(new LoginAttempt(username, ip, now));
     }
 
     @Transactional

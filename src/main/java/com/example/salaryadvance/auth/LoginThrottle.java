@@ -38,10 +38,11 @@ public class LoginThrottle {
         if (times.size() >= max()) {
             throw locked(times, now);
         }
-        Long id = attempts.reserve(username, ip, now);
-        if (attempts.attemptTimes(username, ip, since).size() > max()) {
-            attempts.release(id);
-            throw locked(attempts.attemptTimes(username, ip, since), now);
+        attempts.reserve(username, ip, now);
+        // Rows of racers that lose stay on purpose: they count, so the burst still arms the lock.
+        List<Instant> recount = attempts.attemptTimes(username, ip, since);
+        if (recount.size() > max()) {
+            throw locked(recount, now);
         }
     }
 
