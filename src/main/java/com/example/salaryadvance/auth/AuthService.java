@@ -4,8 +4,10 @@ import com.example.salaryadvance.auth.dto.LoginRequest;
 import com.example.salaryadvance.auth.dto.RegisterRequest;
 import com.example.salaryadvance.auth.dto.TokenResponse;
 import com.example.salaryadvance.common.ConflictException;
-import com.example.salaryadvance.security.JwtService;
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -19,36 +21,48 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
+    private final LoginThrottle loginThrottle;
+    private final RefreshTokenService refreshTokenService;
+    // Checked for unknown emails so they cost the same BCrypt time as a wrong password (no timing oracle).
+    private final String dummyHash;
 
-    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            LoginThrottle loginThrottle,
+            RefreshTokenService refreshTokenService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.jwtService = jwtService;
+        this.loginThrottle = loginThrottle;
+        this.refreshTokenService = refreshTokenService;
+        this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional
     public User register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.email().trim().toLowerCase())) {
+        String email = normalize(request.email());
+        if (userRepository.existsByEmail(email)) {
             throw new ConflictException("Email is already registered");
         }
-        User user = new User(
-                request.email().trim().toLowerCase(),
-                passwordEncoder.encode(request.password()),
-                Role.EMPLOYEE,
-                Instant.now());
+        User user = new User(email, passwordEncoder.encode(request.password()), Role.EMPLOYEE, Instant.now());
         return userRepository.save(user);
     }
 
-    @Transactional(readOnly = true)
-    public TokenResponse login(LoginRequest request) {
-        User user = userRepository
-                .findByEmail(request.email().trim().toLowerCase())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, BAD_CREDENTIALS));
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+    // Not @Transactional: the throttle and token steps each commit on their own (see LoginAttemptTx).
+    public TokenResponse login(LoginRequest request, String clientIp) {
+        String username = normalize(request.email());
+        loginThrottle.acquire(username, clientIp);
+        Optional<User> user = userRepository.findByEmail(username);
+        boolean matches = passwordEncoder.matches(
+                request.password(), user.map(User::getPasswordHash).orElse(dummyHash));
+        if (user.isEmpty() || !matches) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, BAD_CREDENTIALS);
         }
-        String token = jwtService.issueToken(user.getId(), user.getRole());
-        return new TokenResponse(token, "Bearer", jwtService.getExpirationSeconds());
+        loginThrottle.clear(username, clientIp);
+        return refreshTokenService.start(user.get());
+    }
+
+    private static String normalize(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }
