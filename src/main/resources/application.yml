@@ -57,6 +57,16 @@ app:
     expiration-seconds: 900
   admin:
     seed: false
+  auth:
+    max-failed-logins: 5
+    failed-login-window-seconds: 900
+    ip-max-requests: 30
+    ip-window-seconds: 60
+    refresh-expiration-seconds: 604800
+    cleanup-retention-seconds: 86400
+    cleanup:
+      enabled: false
+      cron: "0 15 * * * *"
 
 payroll:
   scheduler:

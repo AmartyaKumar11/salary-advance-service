@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -110,6 +111,17 @@ public class GlobalExceptionHandler {
             BusinessRuleViolationException ex, HttpServletRequest request) {
         ProblemDetail problem = base(HttpStatus.UNPROCESSABLE_ENTITY, "Business rule violation", ex.getMessage(), request);
         return ResponseEntity.unprocessableEntity().contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ProblemDetail> handleTooManyRequests(
+            TooManyRequestsException ex, HttpServletRequest request) {
+        ProblemDetail problem = base(HttpStatus.TOO_MANY_REQUESTS, "Too many requests", ex.getMessage(), request);
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
     }
 
     @ExceptionHandler(IdempotencyKeyReuseException.class)
