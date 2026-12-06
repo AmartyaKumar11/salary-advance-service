@@ -18,6 +18,10 @@ app:
   jwt:
     secret: dGVzdC1qd3Qtc2VjcmV0LWF0LWxlYXN0LTMyLWJ5dGVzLWxvbmc=
     expiration-seconds: 900
+  auth:
+    # The whole suite shares MockMvc's 127.0.0.1; the production cap (30/min) would trip unrelated tests.
+    # AuthIpRateLimitTest sets the real default explicitly.
+    ip-max-requests: 100000
 
 partner:
   simulated:
