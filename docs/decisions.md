@@ -102,3 +102,33 @@ Fixes found during this pass (not migration edits — V2/V3 already applied):
 - **Not run:** the updated CI workflow on GitHub (the branch has not been pushed); scraping by a real Prometheus server; compose with the `metrics` profile.
 
 Still not verified: free-tier Render/production deploy; partner rates via Maven `-Dspring-boot.run.jvmArguments` with multiple `-D` (space-split); use env vars `PARTNER_SIMULATED_*` instead.
+
+## Phase 3 auth: lockout and refresh tokens — 2026-12-06
+
+- **Scope change:** `SPEC.md` and `AGENTS.md` listed refresh tokens as out of scope. The owner asked for them (and login rate limiting) explicitly, so both lines were amended. No Redis or other new infrastructure; state is MySQL via Flyway **V5** (`login_attempts`, `auth_ip_hits`, `refresh_tokens`). No new dependencies.
+- **Reserve-then-check lockout:** a `login_attempts` row is inserted *before* BCrypt runs, then the count is re-read in a **new** transaction (MySQL REPEATABLE READ would otherwise serve a stale snapshot, the same trap as Phase 0). Check-then-act would let a parallel burst all pass the limit. Success deletes the rows. The table therefore holds "unresolved attempts", not only failures.
+- **Burst rows are kept, not released:** a first version deleted its own row when over the limit. On real MySQL that left the pair unlocked after a burst and produced responses that were neither 401 nor 429 (statuses not captured; I removed the release without diagnosing them). Keeping the rows arms the lock. Cost: in a burst of 20 identical guesses nearly all get 429 and only 0-1 password checks run (observed `{429=20}` x4, `{401=1, 429=19}` x1).
+- **Lockout key is (normalized email, client IP), not email alone:** a locked-out attacker cannot lock the real owner out from another IP. The price is that a botnet with many IPs gets 5 guesses per IP; the per-IP cap does not stop that.
+- **Locked means locked:** while locked even the correct password gets 429 (otherwise the lock would not stop guessing). `Retry-After` is the time until the oldest counted attempt leaves the window.
+- **Unknown users:** same 401/429 body and header; a dummy BCrypt hash (random per process) is checked so the unknown path costs the same. Unknown names are throttled exactly like real ones.
+- **Client IP is `getRemoteAddr()`**, never `X-Forwarded-For` (client-controlled, would let an attacker dodge every limit). Behind a proxy this must be set up deliberately.
+- **IP cap is an MVC interceptor, not a filter,** so the 429 goes through `GlobalExceptionHandler` and has the standard ProblemDetail shape. It counts in a fixed one-minute window via `INSERT ... ON DUPLICATE KEY UPDATE` and returns (does not throw) from the transaction so the increment commits. Fixed windows allow up to 2x the cap across a window boundary.
+- **Refresh token = 256 random bits, SHA-256 hashed:** a fast hash is correct for high-entropy tokens (nothing to brute-force); BCrypt would only add latency.
+- **Rotation under `SELECT ... FOR UPDATE`:** one winner; the losers then see a revoked row and take the reuse path. Consequence: 8 racing refreshes of one token end with *the whole family revoked* (the winner's new token too). That is what the specified rule implies; a legitimate client that refreshes twice in parallel is logged out. A grace window would soften it but weakens theft detection.
+- **Reuse result is returned, not thrown,** from `RefreshTokenTx` so the family revoke commits. One identical 401 for unknown / expired / revoked / reused.
+- **Logout revokes the whole family** of the presented token (an old token still ends the session), always 204. This is slightly broader than "revoke the presented token"; for the current leaf token the two are identical.
+- **`replaced_by_id` is `ON DELETE SET NULL`** so the cleanup job can delete a chain in any order. Expired tokens are kept for `cleanup-retention-seconds` (1 day) so a replay of a just-expired token still trips reuse detection.
+- **Cleanup job** (`AuthCleanupScheduler`) is off by default, like `PayrollScheduler`; enable with `app.auth.cleanup.enabled=true`.
+- **`java.time.Clock` bean** injected into the throttle, the IP limiter, refresh tokens and cleanup. `JwtService` still uses `Instant.now()` (not touched: out of scope, and jjwt validates expiry with the real clock anyway).
+- **Test profiles raise the IP cap to 100000:** the whole suite shares MockMvc's `127.0.0.1`, and the production cap of 30/min tripped an existing test. `AuthIpRateLimitTest` sets the real 30.
+- **`LoginRequest` is now bounded** (email <= 255, password <= 100) so a client cannot push huge strings into the attempts table or BCrypt.
+- **Verified for real (2026-12-06, Docker Desktop, mysql:8.4):** `RefreshTokenConcurrencyMySqlTest` 5/5 repetitions: exactly 1x 200 and 7x 401, family of 2 rows, both revoked, `replaced_by_id` linked. **Negative control:** with the row lock removed (plain `findByTokenHash`), the same test failed 5/5 with 4, 3, 3, 2 and 2 successful refreshes. `LoginLockoutConcurrencyMySqlTest` 5/5: never more than 5 password checks.
+- **Not proven / not built:**
+  - **Single instance only.** Nothing was run with two app instances; the DB-level locks should make rotation safe across instances, but only one JVM was tested. The IP counter and lockout are DB-backed, so they would be shared, but this is untested.
+  - **No distributed or high-rate rate limiting:** every `/api/auth/**` request is one DB write, and the hot row for a busy IP is a lock point. Not load-tested.
+  - **No device/session management:** no list of sessions, no "log out everywhere", no per-device naming, no absolute session lifetime (a family slides forever while used), no revoke-on-password-change (there is no password-change endpoint).
+  - **Access tokens are not revocable;** they live up to 15 minutes after logout.
+  - **Deadlocks:** a successful login's `clear` (range delete) racing failed attempts for the same email+IP, or reuse-detection racing a legitimate rotation of a sibling token in the same family, could deadlock; MySQL would abort one and the API returns 409 (retryable). Not reproduced, not tested.
+  - **Timing equality is a coarse check** (unknown-user median >= half the wrong-password median over 7 samples each), not a statistical proof.
+  - **Proxy deployments:** `forward-headers-strategy` behaviour was not tested.
+  - CI for this branch was not run (nothing pushed); the OpenAPI annotations were compiled but I did not open Swagger UI.

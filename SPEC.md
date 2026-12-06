@@ -8,7 +8,7 @@ A backend REST API where employees request an advance on their salary and admins
 
 In scope: authentication, employees, advance requests with a state machine, idempotent creation, concurrency safety, validation, pagination, one reporting endpoint, tests, Docker.
 
-Out of scope (do not build): real payments, a frontend, Kafka or any message broker, microservices, multi-tenancy, email or SMS, caching, refresh tokens, OAuth2 social login.
+Out of scope (do not build): real payments, a frontend, Kafka or any message broker, microservices, multi-tenancy, email or SMS, caching, OAuth2 social login. (Refresh tokens and login rate limiting were added in Phase 3 at the owner's request.)
 
 ## 2. Pinned stack decisions
 

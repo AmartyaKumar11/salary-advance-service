@@ -22,7 +22,7 @@ Follow SPEC.md. This file is a short reminder of non-negotiables.
 7. Fail fast: validate at the boundary; throw typed exceptions inside.
 8. Keep classes small (~200 lines); split if larger.
 9. Use `@MockitoBean`, never `@MockBean`.
-10. Out of scope: payments, frontend, Kafka, microservices, multi-tenancy, email/SMS, cache, refresh tokens, OAuth social.
+10. Out of scope: payments, frontend, Kafka, microservices, multi-tenancy, email/SMS, cache, OAuth social. (Refresh tokens moved in scope in Phase 3, owner request.)
 
 ## Observability (Phase 2)
 

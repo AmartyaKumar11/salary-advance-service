@@ -26,7 +26,7 @@ Package-by-feature under `com.example.salaryadvance`:
 
 | Package | Responsibility |
 |---|---|
-| `auth` | `User` entity, `Role` enum, register/login (`AuthController`, `AuthService`) |
+| `auth` | `User` entity, `Role` enum, register/login/refresh/logout (`AuthController`, `AuthService`), login lockout and per-IP cap (`LoginThrottle`, `IpRateLimitTx`), rotating refresh tokens (`RefreshTokenService`, `RefreshTokenTx`) |
 | `security` | `JwtService` (issue/parse tokens), `JwtAuthFilter` (Bearer token → `SecurityContext`), 401/403 ProblemDetail handlers, `UserPrincipal` |
 | `config` | `SecurityConfig` (stateless filter chain, URL rules, BCrypt), typed properties (`JwtProperties`, `AdminProperties`), dev-profile admin seeding (`AdminSeedRunner`) |
 | `common` | `GlobalExceptionHandler`, typed exceptions, paging helpers (`PageRequestFactory`, `PageResponse`) |
@@ -92,12 +92,17 @@ sequenceDiagram
 
 **Idempotent payroll runs.** `UNIQUE(employer_id, payroll_month)` makes a run happen once per employer and month. `PayrollRunTx` inserts the run row *first*, before touching any advance, so a concurrent run blocks on that unique key while holding no other locks, then fails with a duplicate and rolls back having changed nothing. `PayrollService` is deliberately not transactional: it catches that duplicate *outside* the failed transaction and returns the winner's stored summary with `replay: true`. Catching inside the same transaction does not work, because the Hibernate session is unusable after a failed flush.
 
-**Stateless JWT.** Tokens are HS256, signed with `JWT_SECRET` (the app refuses to start without at least 32 bytes, in every profile; the `test` profile supplies a fixed secret in `application-test.yml`). They carry `sub` (user id) and `role`, and expire after 15 minutes. There is no server-side session, and sessions are configured as `STATELESS`. CSRF is disabled because there is no cookie to ride on. On every request `JwtAuthFilter` loads the user from the database and ignores the token if its `role` claim no longer matches. That means a role change takes effect immediately, at the cost of one lookup per request. The trade-off: a token cannot be revoked before expiry (for example on logout or password change), and there is no refresh token, so clients must log in again every 15 minutes.
+**Stateless JWT.** Tokens are HS256, signed with `JWT_SECRET` (the app refuses to start without at least 32 bytes, in every profile; the `test` profile supplies a fixed secret in `application-test.yml`). They carry `sub` (user id) and `role`, and expire after 15 minutes. There is no server-side session, and sessions are configured as `STATELESS`. CSRF is disabled because there is no cookie to ride on. On every request `JwtAuthFilter` loads the user from the database and ignores the token if its `role` claim no longer matches. That means a role change takes effect immediately, at the cost of one lookup per request. The trade-off: an access token cannot be revoked before it expires (15 minutes). Longer sessions use a refresh token (below), which *can* be revoked.
+
+**Refresh tokens (Phase 3).** Login returns `accessToken` and an opaque 256-bit `refreshToken`, shown once and stored only as a SHA-256 hash in `refresh_tokens`. `POST /api/auth/refresh` locks the token row (`SELECT ... FOR UPDATE`), revokes it and issues a new pair in the same *family* (one login session). Presenting a token that was already rotated or logged out revokes the whole family and returns 401, so a stolen token is cut off as soon as either party uses a stale copy. All failure causes return the same 401 body. The DB work is in `RefreshTokenTx` (a separate bean, same pattern as `AdvanceCreateTx`).
+
+**Login throttling (Phase 3).** Each login first records an attempt row for `(normalized email, client IP)` and only then checks the password; success deletes the rows. Five unresolved attempts in 15 minutes return `429` with `Retry-After`, even for the correct password. Unknown emails are throttled and timed like real ones (a dummy BCrypt check), so the response never reveals whether an account exists. Separately, `/api/auth/**` is capped at 30 requests per minute per IP. State lives in MySQL (`login_attempts`, `auth_ip_hits`); there is no Redis. The client IP is the socket address; behind a reverse proxy set `server.forward-headers-strategy` and trusted proxies, or every user shares the proxy's address.
 
 ## Known limitations
 
 - **Simulated bank partner.** `SimulatedPartnerClient` decides outcomes with a seeded random generator, using the configured failure and timeout rates, and keeps them in memory. There is no real payment integration, and after a restart an earlier `TIMEOUT` cannot be reconciled (`Unknown partner reference`).
-- **No refresh tokens and no revocation.** Access tokens are valid until they expire (15 minutes). Logout and token blacklisting are not implemented.
+- **Access tokens are not revocable.** Logout and reuse detection end the refresh session; an already-issued access token still works until it expires (15 minutes). There is no device list and no absolute session lifetime (refresh tokens slide for as long as they are used).
+- **Auth throttling is single-instance MySQL state.** Not distributed rate limiting, not tuned for high request rates (one DB write per `/api/auth/**` request). See `docs/decisions.md` for what is not proven.
 - **Real-MySQL tests need Docker locally.** The default local build runs on H2 in MySQL mode (Hibernate `create-drop`, no Flyway). The Testcontainers suite, which covers InnoDB locking, REPEATABLE READ snapshots and the Flyway migrations, runs locally only with `-Pmysql-tests` or `-Pall-tests`. CI runs both suites (`-Pall-tests`).
 - **No access log or distributed tracing.** The request id is in the MDC, so it appears on every line the app logs during a request, but the app itself writes few log lines per request at INFO. There is no tracing (Micrometer Tracing/OpenTelemetry) and the id is not propagated to the bank partner.
 - **Deployment not verified.** The Docker Compose stack runs locally (verified 2026-12-05), but no production or cloud deployment has been tested.
@@ -147,6 +152,11 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `ADMIN_PASSWORD` | **yes** for seeding | none | Admin password; seeding is skipped if blank |
 | `PARTNER_SIMULATED_FAILURE_RATE` / `PARTNER_SIMULATED_TIMEOUT_RATE` | no | `0.0` | Simulated bank behaviour (0.0–1.0) |
 | `PAYROLL_SCHEDULER_ENABLED` | no | `false` | Enable the daily payroll cron (`0 0 6 * * *`, UTC) |
+| `APP_JWT_EXPIRATION_SECONDS` | no | `900` | Access-token lifetime |
+| `APP_AUTH_REFRESH_EXPIRATION_SECONDS` | no | `604800` | Refresh-token lifetime (7 days) |
+| `APP_AUTH_MAX_FAILED_LOGINS` / `APP_AUTH_FAILED_LOGIN_WINDOW_SECONDS` | no | `5` / `900` | Lockout threshold and window per email+IP |
+| `APP_AUTH_IP_MAX_REQUESTS` / `APP_AUTH_IP_WINDOW_SECONDS` | no | `30` / `60` | Cap on `/api/auth/**` per client IP |
+| `APP_AUTH_CLEANUP_ENABLED` | no | `false` | Hourly purge of expired auth rows (cron `APP_AUTH_CLEANUP_CRON`) |
 | `MANAGEMENT_PORT` | no | `8081` | Internal actuator port, used only with the `metrics` profile (see Observability) |
 
 Generate a JWT secret with, for example, `openssl rand -base64 48`.
@@ -188,12 +198,14 @@ MySQL is published on host port `3307` by default (override with `MYSQL_HOST_POR
 
 ## REST endpoints
 
-All paths except `/api/auth/**` and `/actuator/health|info` require `Authorization: Bearer <jwt>`. `/api/admin/**` requires role `ADMIN`. Errors are returned as `application/problem+json`.
+All paths except `/api/auth/**` and `/actuator/health|info` require `Authorization: Bearer <jwt>`. `/api/admin/**` requires role `ADMIN`. Errors are returned as `application/problem+json`. `/api/auth/**` is limited to 30 requests per minute per client IP (429 + `Retry-After`).
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/register` | public | Register a user with role `EMPLOYEE` (email, password ≥ 8 chars) → 201 |
-| POST | `/api/auth/login` | public | Exchange email/password for `{accessToken, tokenType, expiresInSeconds}` (15 min) |
+| POST | `/api/auth/login` | public | Exchange email/password for `{accessToken, refreshToken, tokenType, expiresInSeconds}` (access 15 min, refresh 7 days). 401 bad credentials; 429 + `Retry-After` after 5 failed attempts per email+IP in 15 min |
+| POST | `/api/auth/refresh` | public | Body `{refreshToken}`. Rotates it and returns a new token pair. 401 for unknown, expired, revoked or reused tokens (reuse also revokes the whole session) |
+| POST | `/api/auth/logout` | public | Body `{refreshToken}`. Revokes that token's session; always 204 (idempotent) |
 | GET | `/api/employees/me` | authenticated | Caller's own employee profile (404 if none) |
 | POST | `/api/advances` | authenticated (needs employee profile) | Request an advance. Requires `Idempotency-Key` header (1–64 chars). 201 on create; 200 + `Idempotent-Replay: true` on replay; 422 if same key with different payload or the 40% limit is exceeded |
 | GET | `/api/advances` | authenticated | Paged list. Employees see their own; admins see all and can filter by `status`, `employeeId`. Params `page`, `size` (1–100), `sort=field,asc|desc` |
@@ -252,14 +264,16 @@ There are two suites, split by the JUnit tag `mysql`:
 
 CI uploads `target/surefire-reports/` as an artifact when the build fails.
 
-**Fast suite (H2, `test` profile):** the JWT service, auth endpoints, the advance state machine, idempotent create and replay, the 40% limit, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency (including the concurrent-loser path), reporting aggregates, the correlation-id filter, business counters, and Prometheus exposure (never on the application port).
+**Fast suite (H2, `test` profile):** the JWT service, auth endpoints, login lockout and the per-IP cap (with a controllable `Clock`), refresh rotation/expiry/reuse/logout, auth cleanup, the advance state machine, idempotent create and replay, the 40% limit, repository queries and constraints, disbursement success/failure/retry/timeout/reconcile, payroll idempotency (including the concurrent-loser path), reporting aggregates, the correlation-id filter, business counters, and Prometheus exposure (never on the application port).
 
 **Real-MySQL suite (`mysql-it` profile, classes ending in `MySqlTest`):** these extend `AbstractMySqlIntegrationTest`, which starts one `mysql:8.4` container per JVM and shares it, and one Spring context, across all classes. Flyway runs and Hibernate validates, exactly as in production. They cover:
 - **The stale-snapshot limit race:** 8 concurrent creates with different keys against a 4,000.00 limit. Exactly 4 are accepted; the old lock-after-read code accepted all 8 (see `docs/study/phase-1.md`).
 - **Same-key concurrent creates:** exactly one advance and one history row; every other call is a replay with the same id.
 - **Concurrent status changes on one advance:** one `200`, one `409 Concurrent update` from `@Version`; `version` is 1 and there is one history row.
 - **Concurrent first payroll runs:** one run row, each advance settled once. A deterministic variant blocks the service on an uncommitted winner row and checks the duplicate-key path returns the winner's summary and changes nothing.
-- **Flyway:** V1–V4 on a fresh database with `ddl-auto=validate`, and an upgrade from V1 with legacy data through V2's `employer_name` → `employers` migration and V4.
+- **Refresh rotation race:** 8 concurrent refreshes of one token yield exactly one 200 and seven 401; the family ends with two linked, revoked rows. Removing the row lock makes it fail 5/5 (2-4 successes), see `docs/study/phase-3-auth.md`.
+- **Parallel lockout:** 20 simultaneous wrong guesses for one email+IP never get more than 5 password checks.
+- **Flyway:** V1–V5 on a fresh database with `ddl-auto=validate`, and an upgrade from V1 with legacy data through V2's `employer_name` → `employers` migration and V4.
 
 ## Further reading
 
